@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Evento em Dia</title>
+<style>
+:root{font:16px/1.5 system-ui,sans-serif;color:#172b2b;background:#f1f6f4;--green:#12634f;--dark:#103f36;--muted:#4f6964;--line:#d7e4df}
+*{box-sizing:border-box}body{margin:0}button,input,select,textarea{font:inherit}button{cursor:pointer;min-height:44px;border:1px solid var(--line);border-radius:9px;background:#fff;color:var(--dark);padding:.55rem .85rem;font-weight:650}button:hover{border-color:var(--green);background:#eaf4ef}button.primary{background:var(--green);color:white;border-color:var(--green)}:focus-visible{outline:3px solid #ab6b08;outline-offset:3px}
+header{background:#fff;border-bottom:1px solid var(--line)}.shell{width:min(1080px,calc(100% - 2rem));margin:auto}.top,.row{display:flex;align-items:center;justify-content:space-between;gap:.75rem;flex-wrap:wrap}.top{min-height:72px}.brand{font-size:1.22rem;font-weight:820;letter-spacing:-.04em}.mark{display:inline-grid;place-items:center;background:var(--green);color:white;width:30px;height:30px;border-radius:8px;margin-right:.45rem}.chip{border-radius:99px;padding:.28rem .65rem;background:#e4efe9;color:var(--dark);font-size:.875rem;font-weight:650}.pending{background:#fff1ce;color:#745000}.rejected{background:#fbe4e5;color:#842f35}.hero{background:var(--dark);color:white;border-radius:20px;padding:clamp(1.4rem,5vw,3.2rem);margin:2rem 0 1.2rem}.hero p{color:#cde6db}.eyebrow{font-size:.88rem;font-weight:700;letter-spacing:.06em;text-transform:uppercase}.hero h1{font-size:clamp(2rem,6vw,3.5rem);line-height:1.05;letter-spacing:-.055em;margin:.35rem 0 .8rem}
+nav{display:flex;gap:.55rem;flex-wrap:wrap;margin:1rem 0}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:.85rem}.card{background:#fff;border:1px solid var(--line);padding:clamp(1rem,3vw,1.45rem);border-radius:15px;margin-bottom:1rem;overflow-wrap:anywhere}.card h2,.card h3{margin:0 0 .45rem}.metric strong{display:block;font-size:1.8rem;letter-spacing:-.045em}.muted,small{color:var(--muted)}p{margin:.35rem 0 .85rem}.list-item{border-top:1px solid var(--line);padding:.85rem 0}.list-item:last-child{padding-bottom:0}progress{width:100%;accent-color:var(--green);height:1.15rem}label{display:grid;gap:.35rem;font-weight:650}input,select,textarea{width:100%;min-height:44px;padding:.55rem .65rem;border:1px solid #a8bcb5;border-radius:8px;color:inherit;background:white}textarea{min-height:80px}.form{display:grid;gap:1rem;max-width:640px}.login{background:white;border:1px solid var(--line);border-radius:14px;padding:1.1rem;text-align:left}.login span{display:block;color:var(--muted);font-weight:400;margin-top:.35rem}.notice{margin:1rem auto 0;background:#e0f0e7;border-radius:9px;padding:.65rem .85rem}.notice:empty{display:none}footer{padding:1rem 0 2rem;color:var(--muted)}code{color:var(--dark)}@media(max-width:520px){.hero{margin-top:1rem}.top{padding:.55rem 0}.metric strong{font-size:1.55rem}}
+</style>
+</head>
+<body>
+<header><div class="shell top"><div class="brand"><span class="mark" aria-hidden="true">✓</span>Evento em Dia</div><div class="row"><span class="chip">Demonstração</span><button id="switch" type="button" hidden>Trocar perfil</button></div></div></header>
+<div id="notice" class="shell notice" role="status"></div>
+<main id="app" class="shell"></main>
+<footer class="shell">Protótipo com dados fictícios. Os dados desta sessão são reiniciados ao recarregar a página.</footer>
+<script>
+'use strict';
+const people = [
+  {id:1, name:'Marina Costa', group:'Igreja Caminho', price:25000},
+  {id:2, name:'Rafael Lima', group:'Igreja Caminho', price:20000},
+  {id:3, name:'Lívia Almeida', group:'Igreja Horizonte', price:25000}
+];
+const payments = [
+  {id:1, person:1, amount:10000, method:'Pix', date:'2026-12-01', status:'confirmed'},
+  {id:2, person:1, amount:5000, method:'Pix', date:'2026-12-02', status:'pending'},
+  {id:3, person:3, amount:25000, method:'Pix', date:'2026-12-01', status:'confirmed'}
+];
+const roles = {participant:'Participante', leader:'Líder', admin:'Administrador'};
+const statuses = {confirmed:'Confirmado', pending:'Aguardando validação', rejected:'Rejeitado'};
+const money = cents => Intl.NumberFormat('pt-BR',{style:'currency',currency:'BRL'}).format(cents/100);
+const dateLabel = date => date.split('-').reverse().join('/');
+const total = (person,status) => payments.filter(p => p.person===person.id && p.status===status).reduce((sum,p) => sum+p.amount,0);
+const remaining = person => Math.max(0,person.price-total(person,'confirmed'));
+const app = document.querySelector('#app');
+const notice = document.querySelector('#notice');
+const switchButton = document.querySelector('#switch');
+let role = '';
+let page = 'home';
+let nextId = 4;
+
+function hero(label,title,description) {
+  return `<section class="hero"><div class="eyebrow">${label}</div><h1 tabindex="-1">${title}</h1><p>${description}</p></section>`;
+}
+function metric(label,value) {
+  return `<div class="card metric"><span class="muted">${label}</span><strong>${value}</strong></div>`;
+}
+function history(items) {
+  if (!items.length) return '<p class="muted">Nenhum pagamento registrado.</p>';
+  return [...items].reverse().map(payment => `<div class="row list-item"><div><strong>${money(payment.amount)}</strong><div class="muted">${payment.method} · ${dateLabel(payment.date)}</div></div><span class="chip ${payment.status}">${statuses[payment.status]}</span></div>`).join('');
+}
+function login() {
+  return hero('Acesso de demonstração','Escolha como entrar','Conheça o fluxo do Retiro de Verão pela perspectiva de cada perfil.')+
+    `<div class="grid"><button class="login" data-role="participant">Participante<span>Marina Costa · Veja sua inscrição e informe um pagamento.</span></button><button class="login" data-role="leader">Líder<span>Igreja Caminho · Consulte inscritos e valide pagamentos.</span></button><button class="login" data-role="admin">Administrador<span>Visão geral · Acompanhe o evento e compare os grupos.</span></button></div>`;
+}
+function participant() {
+  const person = people[0];
+  const confirmed = total(person,'confirmed');
+  const pending = total(person,'pending');
+  const progress = Math.min(100,Math.floor(100*confirmed/person.price));
+  const intro = hero('Retiro de Verão',page==='pay'?'Informar pagamento':'Minha inscrição',person.name+' · '+person.group);
+  if (page==='pay') return intro+`<button data-page="home">Voltar à inscrição</button><section class="card" style="margin-top:1rem"><h2>Pix de demonstração</h2><p>Chave fictícia: <code>retiro@example.invalid</code></p><button data-copy>Copiar chave</button></section><section class="card"><h2>Dados do pagamento</h2><p>O líder vai conferir o recebimento antes de atualizar o saldo.</p><form class="form" id="payment-form"><label>Valor em reais<input name="amount" type="number" inputmode="decimal" min="0.01" max="999999.99" step="0.01" value="${remaining(person)?(remaining(person)/100).toFixed(2):''}" required></label><label>Data<input name="date" type="date" required></label><label>Meio de pagamento<select name="method"><option>Pix</option><option>Dinheiro</option><option>Transferência</option><option>Outro</option></select></label><div><button class="primary" type="submit">Enviar para validação</button></div></form></section>`;
+  return intro+`<div class="grid">${metric('Valor da inscrição',money(person.price))}${metric('Pago e confirmado',money(confirmed))}${metric('Falta pagar',money(remaining(person)))}</div><section class="card"><div class="row"><h2>Progresso</h2><strong>${progress}%</strong></div><progress value="${progress}" max="100" aria-label="Percentual confirmado"></progress><p>${money(pending)} aguardando validação</p>${confirmed>person.price?`<p>Pagamento excedente de ${money(confirmed-person.price)} para revisão.</p>`:''}<button class="primary" data-page="pay">Ver Pix e informar pagamento</button></section><section class="card"><h2>Histórico de pagamentos</h2>${history(payments.filter(p=>p.person===person.id))}</section>`;
+}
+function summary(group) {
+  return [
+    metric('Total confirmado',money(group.reduce((sum,p)=>sum+total(p,'confirmed'),0))),
+    metric('Aguardando validação',money(group.reduce((sum,p)=>sum+total(p,'pending'),0))),
+    metric('Saldo em aberto',money(group.reduce((sum,p)=>sum+remaining(p),0)))
+  ].join('');
+}
+function leader() {
+  const group = people.filter(p=>p.group==='Igreja Caminho');
+  const pending = payments.filter(p=>p.status==='pending' && group.some(person=>person.id===p.person));
+  return hero('Retiro de Verão','Painel do líder','Igreja Caminho')+`<nav aria-label="Painel do líder"><button class="${page==='home'?'primary':''}" data-page="home">Participantes</button><button class="${page==='review'?'primary':''}" data-page="review">Validação (${pending.length})</button></nav><div class="grid">${summary(group)}</div>`+
+    (page==='review'?`<section class="card"><h2>Solicitações aguardando conferência</h2><p>Confira o recebimento antes de confirmar um lançamento.</p>${pending.map(p=>`<div class="row list-item"><div><strong>${people.find(person=>person.id===p.person).name} · ${money(p.amount)}</strong><div class="muted">${p.method} · ${dateLabel(p.date)}</div></div><div class="row"><button class="primary" data-review="confirmed" data-id="${p.id}">Confirmar</button><button data-review="rejected" data-id="${p.id}">Rejeitar</button></div></div>`).join('')||'<p class="muted">Nenhum pagamento aguardando validação.</p>'}</section>`:
+    `<section class="card"><h2>Participantes</h2>${group.map(p=>`<div class="row list-item"><div><strong>${p.name}</strong><div class="muted">Inscrição de ${money(p.price)}</div></div><div>Confirmado: <strong>${money(total(p,'confirmed'))}</strong> · Em aberto: <strong>${money(remaining(p))}</strong></div></div>`).join('')}</section>`);
+}
+function admin() {
+  const groups = [...new Set(people.map(p=>p.group))];
+  return hero('Administração','Visão geral','Retiro de Verão · '+people.length+' participantes em '+groups.length+' igrejas')+
+    `<div class="grid">${summary(people)}</div><section class="card"><h2>Resumo por igreja</h2>${groups.map(group=>`<div class="list-item"><h3>${group}</h3><div class="grid">${summary(people.filter(p=>p.group===group))}</div></div>`).join('')}</section>`;
+}
+function render(moveFocus=false) {
+  switchButton.hidden = !role;
+  switchButton.textContent = role ? roles[role]+' · Trocar perfil' : 'Trocar perfil';
+  app.innerHTML = role==='participant'?participant():role==='leader'?leader():role==='admin'?admin():login();
+  if (moveFocus) app.querySelector('h1').focus();
+}
+function review(id,status) {
+  const payment = payments.find(p=>p.id===id && p.status==='pending');
+  if (role!=='leader' || !payment || !people.some(p=>p.id===payment.person && p.group==='Igreja Caminho')) return false;
+  if (status!=='confirmed' && status!=='rejected') return false;
+  payment.status = status;
+  return true;
+}
+switchButton.addEventListener('click',()=>{
+  role = '';
+  page = 'home';
+  notice.textContent = '';
+  render(true);
+});
+app.addEventListener('click',async event=>{
+  const button = event.target.closest('button');
+  if (!button) return;
+  if (button.dataset.copy!==undefined) {
+    try {
+      await navigator.clipboard.writeText('retiro@example.invalid');
+      notice.textContent = 'Chave fictícia copiada.';
+    } catch {
+      notice.textContent = 'Selecione e copie a chave fictícia exibida na tela.';
+    }
+    return;
+  }
+  notice.textContent = '';
+  if (button.dataset.role) role = button.dataset.role;
+  if (button.dataset.page) page = button.dataset.page;
+  if (button.dataset.review) {
+    const status = button.dataset.review;
+    const message = status==='confirmed'?'Você conferiu o recebimento deste pagamento?':'Rejeitar esta solicitação de pagamento?';
+    if (!window.confirm(message) || !review(Number(button.dataset.id),status)) return;
+    notice.textContent = status==='confirmed'?'Pagamento confirmado. O saldo foi atualizado.':'Solicitação rejeitada. O saldo continua igual.';
+  }
+  render(true);
+});
+app.addEventListener('submit',event=>{
+  if (event.target.id!=='payment-form' || role!=='participant') return;
+  event.preventDefault();
+  const values = new FormData(event.target);
+  const amount = Math.round(Number(values.get('amount'))*100);
+  if (!Number.isSafeInteger(amount) || amount<1 || amount>99999999) return;
+  payments.push({id:nextId++,person:people[0].id,amount,method:values.get('method'),date:values.get('date'),status:'pending'});
+  page = 'home';
+  notice.textContent = 'Solicitação enviada. O saldo será atualizado após a confirmação.';
+  render(true);
+});
+render();
+</script>
+</body>
+</html>
