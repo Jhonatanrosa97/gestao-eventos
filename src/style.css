@@ -17,3 +17,11 @@ button.secondary { background: white; color: #12634f; }
 button:disabled { opacity: .65; cursor: wait; }
 :focus-visible { outline: 3px solid #ab6b08; outline-offset: 3px; }
 [role="status"]:empty { display: none; }
+select { box-sizing: border-box; width: 100%; font: inherit; min-height: 44px; padding: .5rem; background: white; border: 1px solid #79958c; border-radius: .5rem; }
+main.with-catalog { max-width: 60rem; }
+.catalog { margin-top: 1.5rem; border-top: 1px solid #d7e4df; padding-top: 1rem; }
+.catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.2rem; }
+.catalog-grid > div { padding: 1rem; border: 1px solid #d7e4df; border-radius: .75rem; min-width: 0; }
+.catalog-grid h3 { margin-top: 0; }
+.catalog-grid ul { padding: 0; }
+.catalog-grid li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; overflow-wrap: anywhere; padding: .4rem 0; }

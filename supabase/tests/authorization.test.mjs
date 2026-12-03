@@ -6,7 +6,9 @@ import { test } from 'node:test';
 const id = n => '00000000-0000-4000-8000-' + String(n).padStart(12, '0');
 const migration = await readFile(new URL('../migrations/20261202000000_foundation.sql', import.meta.url), 'utf8');
 
-test('RLS limita leituras por conta e rejeita escritas pelo cliente', async t => {
+const catalog = await readFile(new URL('../migrations/20261203000000_churches_and_events.sql', import.meta.url), 'utf8');
+
+test('RLS protege leituras e limita cadastros aos administradores da organização', async t => {
   const db = new PGlite();
   t.after(() => db.close());
   // Modela somente a identidade que o PostgREST fornece após validar o JWT.
@@ -44,6 +46,9 @@ test('RLS limita leituras por conta e rejeita escritas pelo cliente', async t =>
       ('${id(44)}','${id(22)}','${id(33)}','${id(1)}',20000);
   `);
 
+  await db.exec(catalog);
+  await db.exec("insert into public.churches(organization_id,name) values ('"+id(11)+"','Igreja externa')");
+
   async function as(user) {
     await db.exec('reset role; set role authenticated');
     await db.query("select set_config('request.jwt.claim.sub', $1, false)", [id(user)]);
@@ -69,6 +74,29 @@ test('RLS limita leituras por conta e rejeita escritas pelo cliente', async t =>
   assert.deepEqual(await ids('organizations'), [id(10)]);
   assert.deepEqual(await ids('registrations'), [id(40), id(41), id(43), id(44)]);
   assert.deepEqual(await ids('events'), [id(20), id(22)]);
+
+  assert.deepEqual(await ids('churches'), []);
+  await db.query('insert into churches(organization_id,name) values ($1,$2) returning id', [id(10),'Igreja de teste']);
+  assert.equal((await ids('churches')).length, 1);
+  await assert.rejects(db.query('insert into churches(organization_id,name) values ($1,$2)', [id(10),' igreja DE teste ']), {code: '23505'});
+  await assert.rejects(db.query('insert into churches(organization_id,name) values ($1,$2)', [id(11),'Igreja proibida']), {code: '42501'});
+  await assert.rejects(db.query('update churches set organization_id=$1', [id(11)]), {code: '42501'});
+  await db.exec("update churches set name='Igreja atualizada'");
+  assert.equal((await db.query('select name from churches')).rows[0].name, 'Igreja atualizada');
+  await assert.rejects(db.query("insert into events(organization_id,name,default_price_cents,starts_on,ends_on) values ($1,'Datas inválidas',0,'2026-12-05','2026-12-04')",[id(10)]), {code: '23514'});
+  await assert.rejects(db.query("insert into events(organization_id,name,default_price_cents) values ($1,'Evento proibido',0)",[id(11)]), {code: '42501'});
+  const result = await db.query("insert into events(organization_id,name,default_price_cents) values ($1,'Evento próprio',1000) returning id",[id(10)]);
+  const eventId = result.rows[0].id;
+  await db.query("update events set name='Evento atualizado' where id=$1", [eventId]);
+  assert.equal((await db.query("select name from events where id=$1", [eventId])).rows[0].name, 'Evento atualizado');
+
+  for (const user of [1,3,7]) {
+    await as(user);
+    assert.deepEqual(await ids('churches'), []);
+    await assert.rejects(db.query("insert into churches(organization_id,name) values ($1,'Tentativa')", [id(10)]), {code: '42501'});
+    await assert.rejects(db.query("insert into events(organization_id,name,default_price_cents) values ($1,'Tentativa',0)", [id(10)]), {code: '42501'});
+    assert.equal((await db.query("update events set name='Tentativa' where id=$1 returning id", [id(20)])).rows.length,0);
+  }
 
   await as(7);
   for (const table of ['profiles','organizations','events','event_groups','registrations']) {

@@ -1,6 +1,7 @@
 import { createClient, type Session } from '@supabase/supabase-js';
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
+import { Catalog } from './Catalog';
 import './style.css';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -10,7 +11,8 @@ const recoveryUrl = new URL('?recuperar=1', window.location.href);
 const isRecoveryPage = new URLSearchParams(location.search).has('recuperar');
 
 type Mode = 'login' | 'request' | 'reset';
-type Access = { name: string; roles: string[]; events: { id: string; name: string }[] };
+type Organization = { id: string; name: string };
+type Access = { name: string; roles: string[]; events: { id: string; name: string }[]; organizations: Organization[] };
 
 function App() {
   const [ready, setReady] = useState(false);
@@ -47,7 +49,7 @@ function App() {
       try {
         const [profile, admin, leader, registrations, events] = await Promise.all([
           api.from('profiles').select('display_name').eq('id', userId).maybeSingle(),
-          api.from('organization_admins').select('organization_id').limit(1),
+          api.from('organization_admins').select('organization:organizations(id,name)').returns<{organization: Organization | null}[]>(),
           api.from('group_leaders').select('group_id').limit(1),
           api.from('registrations').select('id').eq('participant_id', userId).limit(1),
           api.from('events').select('id,name').order('name'),
@@ -65,7 +67,9 @@ function App() {
         if (admin.data?.length) roles.push('Administrador');
         if (leader.data?.length) roles.push('Líder');
         if (registrations.data?.length) roles.push('Participante');
-        setAccess({ name: profile.data.display_name, roles, events: events.data ?? [] });
+        const organizations = (admin.data ?? []).flatMap(row => row.organization ? [row.organization] : []);
+        organizations.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
+        setAccess({ name: profile.data.display_name, roles, events: events.data ?? [], organizations });
       } catch {
         if (current) setAccessError('Não foi possível consultar seu acesso.');
       }
@@ -122,7 +126,13 @@ function App() {
     }
   }
 
-  return <main>
+  async function refreshEvents() {
+    if (!client || !access) return;
+    const {data, error} = await client.from('events').select('id,name').order('name');
+    if (!error) setAccess(previous => previous === access ? {...previous, events: data} : previous);
+  }
+
+  return <main className={session && mode === 'login' && access?.organizations.length ? 'with-catalog' : undefined}>
     <header>Evento em Dia</header>
     <section aria-labelledby="title">
       <h1 id="title">{mode === 'reset' ? 'Definir nova senha' : session ? 'Seus eventos' : mode === 'request' ? 'Recuperar senha' : 'Entrar'}</h1>
@@ -141,6 +151,7 @@ function App() {
             {access.events.length ? <ul>{access.events.map(event => <li key={event.id}>{event.name}</li>)}</ul> : <p>Nenhum evento disponível para este acesso.</p>}
           </>}
           <button disabled={busy} onClick={signOut}>Sair</button>
+          {access && access.organizations.length > 0 && <Catalog api={client} organizations={access.organizations} onEventsChange={refreshEvents} />}
         </> :
         <form key={mode} onSubmit={submit}>
           {mode !== 'reset' && <label>E-mail<input name="email" type="email" autoComplete="username" required /></label>}

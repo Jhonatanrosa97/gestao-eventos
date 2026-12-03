@@ -26,7 +26,11 @@ Em `.env.local`, informe a URL e a chave **publishable** do projeto Supabase de 
 
 A autorização vem das associações no banco. Administradores são atribuídos por organização, líderes por grupo de um evento e participantes pela própria inscrição. Contas podem ter mais de uma associação. Para revogar a leitura na aplicação, desative o perfil no banco. Para bloquear novos logins, bloqueie também a conta no Supabase Auth.
 
-Nesta etapa, os clientes autenticados têm somente acesso de leitura às linhas permitidas. Cadastro de eventos, convites operacionais e operações financeiras entram nas etapas seguintes.
+## Cadastro de igrejas e eventos
+
+Depois da migração inicial, aplique `supabase/migrations/20261203000000_churches_and_events.sql`. Entre como administrador e abra **Igrejas e eventos** na tela **Seus eventos**. Selecione uma organização para cadastrar ou editar igrejas e eventos. O formulário de eventos aceita preço em reais e datas opcionais, e o banco guarda os valores em centavos.
+
+O cadastro de igrejas fica no âmbito da organização. Os vínculos entre igrejas, grupos, líderes e inscrições serão tratados nas próximas entregas. As contas e os dados usados para desenvolvimento são fictícios.
 
 ## Verificações locais
 
@@ -35,4 +39,4 @@ npm test
 npm run build
 ```
 
-A suíte aplica a migração em PostgreSQL via PGlite e exercita isolamento entre participantes, grupos, eventos e organizações, bloqueio de perfil, falta de acesso anônimo e rejeição de escritas pelo cliente. A identidade é simulada para testar as políticas. O login, a recuperação por e-mail e a integração com o Supabase hospedado exigem um teste separado com o projeto de desenvolvimento.
+A suíte aplica a migração em PostgreSQL via PGlite e exercita isolamento entre participantes, grupos, eventos e organizações, bloqueio de perfil, falta de acesso anônimo e permissões de escrita no cadastro. A identidade é simulada para testar as políticas. O login, a recuperação por e-mail e a integração com o Supabase hospedado exigem um teste separado com o projeto de desenvolvimento.
