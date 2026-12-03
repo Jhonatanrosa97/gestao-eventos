@@ -1,12 +1,12 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { LeaderAssignments } from './LeaderAssignments';
+import { currency, parsePrice } from './money';
 
 type Organization = { id: string; name: string };
 type Church = { id: string; name: string };
 type Event = Church & { default_price_cents: number; starts_on: string | null; ends_on: string | null };
 type CatalogData = { churches: Church[]; events: Event[] };
-const currency = new Intl.NumberFormat('pt-BR', {style: 'currency', currency: 'BRL'});
 
 export function Catalog({api, organizations, onEventsChange}: {
   api: SupabaseClient; organizations: Organization[]; onEventsChange: () => void;
@@ -54,8 +54,8 @@ export function Catalog({api, organizations, onEventsChange}: {
     const record = table === 'churches' ? church : event;
     let values: Record<string, string | number | null> = {name};
     if (table === 'events') {
-      const price = String(fields.get('price') ?? '').trim().replace(',', '.');
-      if (!/^\d{1,8}(\.\d{1,2})?$/.test(price) || Math.round(Number(price) * 100) > 2147483647) {
+      const price = parsePrice(String(fields.get('price') ?? ''));
+      if (price === null) {
         setStatus('Informe um preço válido em reais, com até duas casas decimais.');
         return;
       }
@@ -65,7 +65,7 @@ export function Catalog({api, organizations, onEventsChange}: {
         setStatus('Informe uma data de início no mesmo dia ou antes do término.');
         return;
       }
-      values = {...values, default_price_cents: Math.round(Number(price) * 100), starts_on, ends_on};
+      values = {...values, default_price_cents: price, starts_on, ends_on};
     }
     setBusy(true);
     setStatus('');
@@ -135,6 +135,6 @@ export function Catalog({api, organizations, onEventsChange}: {
       </div>
     </div>}
     {data && <LeaderAssignments key={organizationId} api={api} organizationId={organizationId}
-      churches={data.churches} events={data.events} revision={revision} />}
+      churches={data.churches} events={data.events} revision={revision} onChange={onEventsChange} />}
   </div>;
 }

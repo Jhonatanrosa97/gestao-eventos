@@ -34,9 +34,20 @@ Depois da migração inicial, aplique `supabase/migrations/20261203000000_church
 
 Aplique `supabase/migrations/20261203010000_leader_assignments.sql` depois da migração de cadastros. No painel administrativo, selecione a organização e abra **Vínculos de líderes**. Escolha o evento, a igreja e um líder elegível. A aplicação cria ou reutiliza o grupo daquele par de evento e igreja. É possível atribuir mais de um líder ou remover um vínculo.
 
-O cadastro de elegibilidade de uma conta na organização (`organization_leaders`) é feito pelo operador do ambiente nesta etapa. A migração preserva os grupos que já existiam e preenche a elegibilidade a partir de seus vínculos. Grupos legados sem igreja cadastrada continuam aparecendo pelo nome original. O fluxo de convites e o cadastro de novas contas pela interface serão tratados na próxima etapa.
+A migração preserva os grupos que já existiam e preenche a elegibilidade a partir de seus vínculos. Grupos legados sem igreja cadastrada continuam aparecendo pelo nome original.
 
 Ao entrar, o líder vê suas igrejas por evento. As políticas do banco protegem também consultas diretas à API. As contas e os dados usados para desenvolvimento são fictícios.
+
+## Convites e inscrições
+
+Aplique `supabase/migrations/20261203020000_invitations.sql` depois da migração de vínculos.
+
+1. No painel **Convites e inscrições**, gere um convite de líder como administrador ou um convite de participante como administrador ou líder do grupo. Para participantes, confirme o grupo e o valor individual. O preço do evento vem preenchido como sugestão.
+2. Copie o link privado e compartilhe diretamente com a pessoa convidada. O link dura sete dias e exige a conta autenticada com o e-mail convidado e confirmado.
+3. O convidado entra com a conta existente ou cria uma conta de Auth, confirma o e-mail e reabre o convite se trocou de navegador. Para contas novas, habilite cadastro por e-mail com confirmação em Auth; a própria conta de Auth não concede acesso aos dados do aplicativo.
+4. Ao aceitar, o líder entra na lista da organização e pode ser vinculado no painel **Vínculos de líderes**. O participante recebe sua inscrição no grupo e vê o valor em **Minhas inscrições**.
+
+O ambiente de desenvolvimento usa uma caixa SMTP de captura e destinatários fictícios. O app gera o link privado para compartilhamento manual. A confirmação de e-mail da conta nova é enviada pelo Supabase Auth.
 
 ## Verificações locais
 

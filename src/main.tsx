@@ -2,6 +2,8 @@ import { createClient, type Session } from '@supabase/supabase-js';
 import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Catalog } from './Catalog';
+import { currentInvitation, InvitationAcceptance, Invitations } from './Invitations';
+import { currency } from './money';
 import './style.css';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -16,9 +18,13 @@ type LeaderGroup = {
   group_id: string;
   group: {name: string; church: {name: string} | null; event: {name: string} | null} | null;
 };
+type OwnedRegistration = {
+  id: string; price_cents: number;
+  group: {name: string; event: {name: string} | null} | null;
+};
 type Access = {
-  name: string; roles: string[]; events: { id: string; name: string }[];
-  organizations: Organization[]; leaderGroups: LeaderGroup[];
+  userId: string; name: string; roles: string[]; events: { id: string; name: string }[];
+  organizations: Organization[]; leaderGroups: LeaderGroup[]; registrations: OwnedRegistration[];
 };
 
 function App() {
@@ -28,7 +34,10 @@ function App() {
   const [mode, setMode] = useState<Mode>(isRecoveryPage ? 'reset' : 'login');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
-  const [access, setAccess] = useState<Access | null>(null);
+  const [loadedAccess, setAccess] = useState<Access | null>(null);
+  const [invitation, setInvitation] = useState(currentInvitation);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const access = loadedAccess?.userId === session?.user.id ? loadedAccess : null;
   const [accessError, setAccessError] = useState('');
 
   useEffect(() => {
@@ -49,21 +58,25 @@ function App() {
   useEffect(() => {
     setAccess(null);
     setAccessError('');
-    if (!client || !userId || mode === 'reset') return;
+    if (!client || !userId || mode === 'reset' || invitation) return;
+    const signedInUserId = userId;
+
     const api = client;
     let current = true;
     async function load() {
       try {
-        const [profile, admin, leader, registrations, events] = await Promise.all([
+        const [profile, admin, leader, registrations, events, eligible] = await Promise.all([
           api.from('profiles').select('display_name').eq('id', userId).maybeSingle(),
           api.from('organization_admins').select('organization:organizations(id,name)').returns<{organization: Organization | null}[]>(),
           api.from('group_leaders').select('group_id,group:event_groups(name,church:churches(name),event:events(name))')
             .eq('user_id', userId).returns<LeaderGroup[]>(),
-          api.from('registrations').select('id').eq('participant_id', userId).limit(1),
+          api.from('registrations').select('id,price_cents,group:event_groups(name,event:events(name))')
+            .eq('participant_id', userId).returns<OwnedRegistration[]>(),
           api.from('events').select('id,name').order('name'),
+          api.from('organization_leaders').select('organization_id').eq('user_id',userId).limit(1),
         ]);
         if (!current) return;
-        if ([profile, admin, leader, registrations, events].some(result => result.error)) {
+        if ([profile, admin, leader, registrations, events, eligible].some(result => result.error)) {
           setAccessError('Não foi possível consultar seu acesso.');
           return;
         }
@@ -73,18 +86,19 @@ function App() {
         }
         const roles = [];
         if (admin.data?.length) roles.push('Administrador');
-        if (leader.data?.length) roles.push('Líder');
+        if (leader.data?.length || eligible.data?.length) roles.push('Líder');
         if (registrations.data?.length) roles.push('Participante');
         const organizations = (admin.data ?? []).flatMap(row => row.organization ? [row.organization] : []);
         organizations.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-        setAccess({ name: profile.data.display_name, roles, events: events.data ?? [], organizations, leaderGroups: leader.data ?? [] });
+        setAccess({ userId: signedInUserId, name: profile.data.display_name, roles, events: events.data ?? [], organizations,
+          leaderGroups: leader.data ?? [], registrations: registrations.data ?? [] });
       } catch {
         if (current) setAccessError('Não foi possível consultar seu acesso.');
       }
     }
     void load();
     return () => { current = false; };
-  }, [userId, mode]);
+  }, [userId, mode, invitation]);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -135,6 +149,7 @@ function App() {
   }
 
   async function refreshEvents() {
+    setCatalogRevision(value => value + 1);
     if (!client || !access) return;
     const {data, error} = await client.from('events').select('id,name').order('name');
     if (!error) setAccess(previous => previous === access ? {...previous, events: data} : previous);
@@ -143,13 +158,18 @@ function App() {
   return <main className={session && mode === 'login' && access?.organizations.length ? 'with-catalog' : undefined}>
     <header>Evento em Dia</header>
     <section aria-labelledby="title">
-      <h1 id="title">{mode === 'reset' ? 'Definir nova senha' : session ? 'Seus eventos' : mode === 'request' ? 'Recuperar senha' : 'Entrar'}</h1>
+      <h1 id="title">{mode === 'reset' ? 'Definir nova senha' : invitation ? 'Convite para o Evento em Dia' : session ? 'Seus eventos' : mode === 'request' ? 'Recuperar senha' : 'Entrar'}</h1>
       {!client ? <p>Configure a URL e a chave pública do Supabase para habilitar o acesso.</p> :
         !ready ? <p role="status">Verificando sessão…</p> :
         mode === 'reset' && !recovered ? <>
           <p>Este link de recuperação está indisponível. Solicite um novo link para definir sua senha.</p>
           <button onClick={() => { history.replaceState(null, '', location.pathname); setMode('request'); }}>Solicitar novo link</button>
         </> :
+        invitation && mode === 'login' ? <InvitationAcceptance api={client} token={invitation}
+          session={session} onExit={accepted => {
+            setInvitation(null);
+            setMessage(accepted ? 'Convite aceito.' : '');
+          }} /> :
         session && mode === 'login' ? <>
           {accessError && <p role="alert">{accessError}</p>}
           {!access && !accessError && <p role="status">Carregando eventos…</p>}
@@ -162,10 +182,20 @@ function App() {
                 {group.church?.name ?? group.name} · {group.event?.name ?? 'Evento'}
               </li>)}</ul>
             </div>}
+            {access.registrations.length > 0 && <div>
+              <h2>Minhas inscrições</h2>
+              <ul>{access.registrations.map(item => <li key={item.id}>
+                {item.group?.event?.name} · {item.group?.name} · {currency.format(item.price_cents / 100)}
+              </li>)}</ul>
+            </div>}
+            {access.roles.includes('Líder') && !access.leaderGroups.length && <p>Aguardando vínculo a uma igreja e um evento.</p>}
             {access.events.length ? <ul>{access.events.map(event => <li key={event.id}>{event.name}</li>)}</ul> : <p>Nenhum evento disponível para este acesso.</p>}
           </>}
           <button disabled={busy} onClick={signOut}>Sair</button>
           {access && access.organizations.length > 0 && <Catalog api={client} organizations={access.organizations} onEventsChange={refreshEvents} />}
+          {access && (access.organizations.length > 0 || access.leaderGroups.length > 0) &&
+            <Invitations key={access.userId} api={client} organizations={access.organizations}
+              leaderGroupIds={access.leaderGroups.map(group=>group.group_id)} catalogRevision={catalogRevision} />}
         </> :
         <form key={mode} onSubmit={submit}>
           {mode !== 'reset' && <label>E-mail<input name="email" type="email" autoComplete="username" required /></label>}

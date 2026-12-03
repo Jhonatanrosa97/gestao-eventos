@@ -10,6 +10,8 @@ const catalog = await readFile(new URL('../migrations/20261203000000_churches_an
 
 const leaderMigration = await readFile(new URL('../migrations/20261203010000_leader_assignments.sql', import.meta.url), 'utf8');
 
+const invitationMigration = await readFile(new URL('../migrations/20261203020000_invitations.sql', import.meta.url), 'utf8');
+
 test('RLS protege leituras e limita cadastros aos administradores da organização', async t => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -18,7 +20,7 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
     create role anon;
     create role authenticated;
     create schema auth;
-    create table auth.users(id uuid primary key);
+    create table auth.users(id uuid primary key,email text,email_confirmed_at timestamptz);
     create function auth.uid() returns uuid language sql stable as
       $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     grant usage on schema auth to authenticated;
@@ -26,7 +28,7 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
   await db.exec(migration);
   const rows = [1, 2, 3, 4, 5, 6, 7, 8];
   await db.exec(`
-    insert into auth.users values ${rows.map(n => "('" + id(n) + "')").join(',')};
+    insert into auth.users(id) values ${rows.map(n => "('" + id(n) + "')").join(',')};
     insert into profiles (id, display_name) values ${rows.map(n => "('" + id(n) + "','Conta " + n + "')").join(',')};
     update profiles set active = false where id = '${id(7)}';
     insert into organizations values ('${id(10)}','Organização A'), ('${id(11)}','Organização B');
@@ -147,8 +149,67 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
   await as(4);
   assert.deepEqual(await ids('events'),[id(20)]);
 
+  await db.exec('reset role');
+  await db.exec(invitationMigration);
+  const targets = [50,51,52,53];
+  const email = n => 'convite' + n + '@example.com';
+  for (const target of targets) {
+    await db.query('insert into auth.users(id,email,email_confirmed_at) values ($1,$2,now())',[id(target),email(target)]);
+  }
+  await db.query('update auth.users set email_confirmed_at=null where id=$1',[id(53)]);
+  const groupA = (await db.query('select id from event_groups where event_id=$1 and church_id=$2',[id(20),churchA])).rows[0].id;
+  const groupB = (await db.query('select id from event_groups where event_id=$1 and church_id=$2',[id(20),churchB])).rows[0].id;
+  const invite = async (target, group, price, org=id(10)) => (await db.query(
+    'select public.create_invitation($1,$2,$3,$4,$5) as token',[email(target),'Convidado '+target,org,group,price],
+  )).rows[0].token;
+  const accept = async (token) => (await db.query('select public.accept_invitation($1) as role',[token])).rows[0].role;
+
+  await as(5);
+  const leaderToken = await invite(50,null,null);
+  const expired = await invite(52,groupB,1000);
+  const unconfirmed = await invite(53,groupB,1000);
+  await as(3);
+  const participantToken = await invite(51,groupA,17550);
+  const revoked = await invite(52,groupA,20000);
+  await assert.rejects(invite(51,groupB,17550),{code:'42501'});
+  await assert.rejects(invite(50,null,null),{code:'42501'});
+  await assert.rejects(invite(51,groupA,-1),{code:'22023'});
+  await assert.rejects(invite(51,groupA,200,id(11)),{code:'42501'});
+  await assert.rejects(db.query('select * from app_private.invitations'),{code:'42501'});
+
+  await as(50);
+  await assert.rejects(accept(participantToken),{code:'22023'});
+  assert.equal(await accept(leaderToken),'leader');
+  assert.deepEqual((await db.query('select organization_id from organization_leaders')).rows,[{organization_id:id(10)}]);
+  assert.deepEqual(await ids('events'),[]);
+  await as(51);
+  await assert.rejects(accept(leaderToken),{code:'22023'});
+  assert.equal(await accept(participantToken),'participant');
+  assert.equal(await accept(participantToken),'participant');
+  assert.deepEqual((await db.query('select group_id,price_cents from registrations')).rows,[{group_id:groupA,price_cents:17550}]);
+  await as(5);
+  const duplicate = await invite(51,groupB,1);
+  await as(51);
+  await assert.rejects(accept(duplicate),{code:'23505'});
+  assert.deepEqual((await db.query('select group_id,price_cents from registrations')).rows,[{group_id:groupA,price_cents:17550}]);
+
+  await as(4);
+  assert.deepEqual((await db.query('select id from profiles where id=$1',[id(51)])).rows,[]);
+  await as(3);
+  assert.deepEqual((await db.query('select id from profiles where id=$1',[id(51)])).rows,[{id:id(51)}]);
+  await as(5);
+  await assign(id(20),churchA,id(3),false);
+  await db.exec('reset role');
+  await db.query("update app_private.invitations set expires_at=now()-interval '1 day' where token_hash=sha256(convert_to($1,'UTF8'))",[expired]);
+  await as(52);
+  await assert.rejects(accept(expired),{code:'22023'});
+  await assert.rejects(accept(revoked),{code:'22023'});
+  await as(53);
+  await assert.rejects(accept(unconfirmed),{code:'22023'});
+
   await db.exec('reset role; set role anon');
   await assert.rejects(ids('events'), {code: '42501'});
+  await assert.rejects(accept(participantToken), {code:'42501'});
 
   await db.exec('reset role');
   await assert.rejects(db.exec(`insert into registrations values

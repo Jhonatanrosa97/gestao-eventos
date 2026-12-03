@@ -10,8 +10,8 @@ type AssignmentEvent = Option & { event_groups: {
   group_leaders: { user_id: string }[];
 }[] };
 
-export function LeaderAssignments({api, organizationId, churches, events, revision}: {
-  api: SupabaseClient; organizationId: string; churches: Option[]; events: Option[]; revision: number;
+export function LeaderAssignments({api, organizationId, churches, events, revision, onChange}: {
+  api: SupabaseClient; organizationId: string; churches: Option[]; events: Option[]; revision: number; onChange: () => void;
 }) {
   const [saved, setSaved] = useState<{roster: Leader[]; events: AssignmentEvent[]} | null>(null);
   const [refresh, setRefresh] = useState(0);
@@ -51,6 +51,7 @@ export function LeaderAssignments({api, organizationId, churches, events, revisi
       if (error) throw Error();
       setStatus(assign ? 'Vínculo salvo.' : 'Vínculo removido.');
       setRefresh(value => value + 1);
+      onChange();
     } catch {
       setStatus('Não foi possível salvar a alteração. Confira a organização e se o líder está ativo.');
     } finally {

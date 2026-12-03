@@ -27,3 +27,5 @@ main.with-catalog { max-width: 60rem; }
 .catalog-grid li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; overflow-wrap: anywhere; padding: .4rem 0; }
 .assignments { padding: 0; list-style: none; }
 .assignments li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; border-bottom: 1px solid #d7e4df; padding: .7rem 0; }
+.invite-link { display: grid; gap: .5rem; margin-bottom: 1rem; }
+.catalog > form { margin-top: .75rem; }
