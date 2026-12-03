@@ -54,6 +54,18 @@ function App() {
     return () => subscription.unsubscribe();
   }, []);
 
+  useEffect(() => {
+    function openInvitation() {
+      const token = new URLSearchParams(location.hash.slice(1)).get('convite');
+      if (!token || !/^[a-f0-9]{64}$/.test(token)) return;
+      setInvitation(currentInvitation());
+      setMode('login');
+      setMessage('');
+    }
+    window.addEventListener('hashchange', openInvitation);
+    return () => window.removeEventListener('hashchange', openInvitation);
+  }, []);
+
   const userId = session?.user.id;
   useEffect(() => {
     setAccess(null);
