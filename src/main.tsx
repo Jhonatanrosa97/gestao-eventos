@@ -209,12 +209,12 @@ function App() {
             {access.events.length ? <ul>{access.events.map(event => <li key={event.id}>{event.name}</li>)}</ul> : <p>Nenhum evento disponível para este acesso.</p>}
           </>}
           <button disabled={busy} onClick={signOut}>Sair</button>
-          {access && canManage && <FinancialReport key={access.userId} api={client} refreshKey={catalogRevision + reportRevision} />}
-          {access && access.leaderGroups.length > 0 && <PaymentReview key={access.userId} api={client}
+          {access && canManage && <FinancialReport key={'financial:' + access.userId} api={client} refreshKey={catalogRevision + reportRevision} />}
+          {access && access.leaderGroups.length > 0 && <PaymentReview key={'review:' + access.userId} api={client}
             groupIds={access.leaderGroups.map(group=>group.group_id)} onReviewed={()=>setReportRevision(value=>value+1)} />}
           {access && access.organizations.length > 0 && <Catalog api={client} organizations={access.organizations} onEventsChange={refreshEvents} />}
           {access && (access.organizations.length > 0 || access.leaderGroups.length > 0) &&
-            <Invitations key={access.userId} api={client} organizations={access.organizations}
+            <Invitations key={'invitations:' + access.userId} api={client} organizations={access.organizations}
               leaderGroupIds={access.leaderGroups.map(group=>group.group_id)} catalogRevision={catalogRevision} />}
         </> :
         <form key={mode} onSubmit={submit}>
