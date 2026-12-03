@@ -59,6 +59,15 @@ Aplique `supabase/migrations/20261203030000_payments.sql` depois da migração d
 
 Os testes locais verificam permissões, upload, confirmação, rejeição e confirmação repetida. Esta etapa usa registros de teste e simula o recebimento bancário.
 
+## Pix, recebimentos manuais e estornos
+
+Depois das migrações de relatórios, aplique `20261203050000_event_pix.sql` e `20261203060000_manual_payments_and_reversals.sql` na ordem.
+
+- O administrador configura o Pix em **Igrejas e eventos → Configurações de pagamento do evento**. Os participantes com inscrição no evento veem a chave e as instruções em **Como pagar**. Indique que os dados são de teste quando usar chaves fictícias.
+- A opção de aceitar comprovantes vale para novos envios. Comprovantes já registrados permanecem disponíveis aos perfis autorizados.
+- O líder registra valores que já conferiu em **Lançamentos e estornos**, selecionando o grupo e a inscrição. A confirmação manual atualiza o saldo e fica registrada na auditoria.
+- O estorno exige justificativa e confirmação. Ele retira o valor do saldo confirmado e do CSV vigente, e preserva o pagamento original, o motivo, a data e o responsável no histórico de auditoria.
+
 ## Painel financeiro e relatórios
 
 Aplique `supabase/migrations/20261203040000_financial_reports.sql` depois da migração de pagamentos. O painel do administrador mostra as organizações que ele administra. O líder vê apenas os grupos que lhe foram atribuídos. O saldo individual do participante continua na própria inscrição.

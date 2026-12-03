@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { LeaderAssignments } from './LeaderAssignments';
+import { EventPaymentEditor } from './EventPix';
 import { currency, parsePrice } from './money';
 
 type Organization = { id: string; name: string };
@@ -134,6 +135,7 @@ export function Catalog({api, organizations, onEventsChange}: {
         </li>)}</ul>
       </div>
     </div>}
+    {data && <EventPaymentEditor key={'payment:' + organizationId} api={api} events={data.events} />}
     {data && <LeaderAssignments key={organizationId} api={api} organizationId={organizationId}
       churches={data.churches} events={data.events} revision={revision} onChange={onEventsChange} />}
   </div>;

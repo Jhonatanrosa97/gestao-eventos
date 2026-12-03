@@ -16,6 +16,9 @@ const paymentMigration = await readFile(new URL('../migrations/20261203030000_pa
 
 const reportMigration = await readFile(new URL('../migrations/20261203040000_financial_reports.sql', import.meta.url), 'utf8');
 
+const pixMigration = await readFile(new URL('../migrations/20261203050000_event_pix.sql', import.meta.url), 'utf8');
+const correctionMigration = await readFile(new URL('../migrations/20261203060000_manual_payments_and_reversals.sql', import.meta.url), 'utf8');
+
 test('RLS protege leituras e limita cadastros aos administradores da organização', async t => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -323,10 +326,89 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
   assert.deepEqual((await db.query('select * from financial_report_rows')).rows,[]);
   assert.deepEqual((await db.query('select * from financial_scope')).rows,[]);
 
+  await db.exec('reset role');
+  await db.exec(pixMigration);
+  await db.exec(correctionMigration);
+
+  const config = (event,key) => db.query(
+    "insert into event_payment_settings(event_id,pix_key_type,pix_key,recipient_name,accepts_receipts) values ($1,'email',$2,'Organização fictícia',false) returning event_id",
+    [event,key],
+  );
+  await as(5);
+  await config(id(20),'retreat-a@example.invalid');
+  await config(id(22),'retreat-b@example.invalid');
+  await assert.rejects(config(id(21),'externa@example.invalid'),{code:'42501'});
+  await assert.rejects(db.exec("update event_payment_settings set recipient_name=null"),{code:'23514'});
+  await db.query("update event_payment_settings set instructions='Simulação de pagamento' where event_id=$1",[id(20)]);
+  await as(3);
+  assert.deepEqual((await db.query('select pix_key from event_payment_settings')).rows,[{pix_key:'retreat-a@example.invalid'}]);
+  assert.equal((await db.query("update event_payment_settings set pix_key='indevida@example.invalid' returning event_id")).rows.length,0);
+  await as(6);
+  assert.deepEqual((await db.query('select pix_key from event_payment_settings')).rows,[]);
+  await as(1);
+  assert.deepEqual((await db.query('select pix_key from event_payment_settings order by pix_key')).rows,[
+    {pix_key:'retreat-a@example.invalid'},{pix_key:'retreat-b@example.invalid'},
+  ]);
+  await assert.rejects(prepare(70,300,'png'),{code:'22023'});
+  assert.equal(await prepare(60,5400,'png'),'confirmed');
+  assert.equal(await prepare(70,300),'pending');
+  assert.deepEqual((await db.query('select name from storage.objects')).rows,[{name:id(60)+'.png'}]);
+
+  const record = (payment, amount=5000, acknowledged=true, registration=id(43)) => db.query(
+    "select public.record_manual_payment($1,$2,$3,'2026-12-01','cash','Recebimento fictício',$4)",
+    [id(payment),registration,amount,acknowledged],
+  );
+  const reverse = (payment, reason='Correção fictícia', acknowledged=true) => db.query(
+    'select public.reverse_payment($1,$2,$3)',[id(payment),reason,acknowledged],
+  );
+  const totalsFor = async id => (await db.query(
+    'select confirmed_cents,pending_cents,balance_cents from registration_balances where registration_id=$1',[id],
+  )).rows.map(row=>Object.values(row).map(Number));
+
+  for (const actor of [4,5,8]) {
+    await as(actor);
+    await assert.rejects(record(71),{code:'42501'});
+    await assert.rejects(reverse(60),{code:'42501'});
+  }
+  await as(3);
+  await assert.rejects(record(71,5000,false),{code:'22023'});
+  await assert.rejects(record(71,0),{code:'22023'});
+  await record(71);
+  await record(71);
+  await assert.rejects(record(71,5100),{code:'42501'});
+  assert.deepEqual(await totalsFor(id(43)),[[5000,3000,15000]]);
+  assert.equal((await db.query('select count(*)::int as count from confirmed_payment_report_rows where submission_id=$1',[id(71)])).rows[0].count,1);
+  await assert.rejects(reverse(71,' '),{code:'22023'});
+  await assert.rejects(reverse(71,'Correção fictícia',false),{code:'22023'});
+  await assert.rejects(reverse(64),{code:'22023'});
+  await reverse(71);
+  await reverse(71,'Não sobrescrever');
+  await record(71);
+  assert.deepEqual(await totalsFor(id(43)),[[0,3000,20000]]);
+  assert.deepEqual((await db.query('select * from confirmed_payment_report_rows where submission_id=$1',[id(71)])).rows,[]);
+  assert.deepEqual((await db.query('select origin,status,reversal_reason,reversed_by from payment_submissions where id=$1',[id(71)])).rows,[
+    {origin:'manual',status:'reversed',reversal_reason:'Correção fictícia',reversed_by:id(3)},
+  ]);
+  await reverse(60);
+  assert.deepEqual(await totalsFor(id(40)),[[20000,300,5000]]);
+  await as(8);
+  assert.deepEqual(await totalsFor(id(43)),[[0,3000,20000]]);
+  assert.equal((await db.query('select status from payment_submissions where id=$1',[id(71)])).rows[0].status,'reversed');
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int as count from confirmed_payments where submission_id=$1',[id(71)])).rows[0].count,1);
+  assert.deepEqual((await db.query('select action from app_private.payment_audit where submission_id=$1 order by action',[id(71)])).rows.map(x=>x.action),[
+    'manual_confirmed','reversed',
+  ]);
+  assert.deepEqual((await db.query("select fields_changed from app_private.event_payment_settings_audit where event_id=$1 and fields_changed <> array['created']",[id(20)])).rows,[
+    {fields_changed:['instructions']},
+  ]);
+
   await db.exec('reset role; set role anon');
   await assert.rejects(ids('events'), {code: '42501'});
   await assert.rejects(accept(participantToken), {code:'42501'});
   await assert.rejects(report(), {code:'42501'});
+  await assert.rejects(db.query('select pix_key from event_payment_settings'),{code:'42501'});
+  await assert.rejects(record(71),{code:'42501'});
 
   await db.exec('reset role');
   await assert.rejects(db.exec(`insert into registrations values

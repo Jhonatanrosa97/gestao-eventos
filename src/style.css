@@ -52,3 +52,9 @@ main.with-catalog { max-width: 60rem; }
 .app-header > button { font-size: .875rem; }
 .install-help { flex-basis: 100%; padding: .65rem .85rem; background: #fff; border: 1px solid #d7e4df; border-radius: .6rem; font-size: .9rem; font-weight: 400; }
 .install-help p { margin: .25rem 0; }
+.check-option { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.check-option input { width: 1.2rem; min-height: auto; }
+.catalog textarea { box-sizing: border-box; min-height: 4rem; padding: .55rem .75rem; font: inherit; color: inherit; border: 1px solid #79958c; border-radius: .5rem; }
+.pix-details { display: grid; gap: .5rem; }
+.pix-details dd { margin: 0; font-weight: 650; }
+.preserve-lines { white-space: pre-line; }

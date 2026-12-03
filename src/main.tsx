@@ -1,12 +1,13 @@
 import { createClient, type Session } from '@supabase/supabase-js';
-import { useEffect, useState, type FormEvent } from 'react';
+import { lazy, Suspense, useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Catalog } from './Catalog';
 import { currentInvitation, InvitationAcceptance, Invitations } from './Invitations';
-import { ParticipantPayments, PaymentReview } from './Payments';
-import { FinancialReport } from './FinancialReport';
+import { ManagedPayments, ParticipantPayments, PaymentReview } from './Payments';
 import { InstallApp } from './InstallApp';
 import './style.css';
+
+const Catalog = lazy(async()=>({default:(await import('./Catalog')).Catalog}));
+const FinancialReport = lazy(async()=>({default:(await import('./FinancialReport')).FinancialReport}));
 
 const url = import.meta.env.VITE_SUPABASE_URL;
 const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
@@ -22,7 +23,7 @@ type LeaderGroup = {
 };
 type OwnedRegistration = {
   id: string;
-  group: {name: string; event: {name: string} | null} | null;
+  group: {name: string; event: {id: string; name: string} | null} | null;
 };
 type Access = {
   userId: string; name: string; roles: string[]; events: { id: string; name: string }[];
@@ -85,7 +86,7 @@ function App() {
           api.from('organization_admins').select('organization:organizations(id,name)').returns<{organization: Organization | null}[]>(),
           api.from('group_leaders').select('group_id,group:event_groups(name,church:churches(name),event:events(name))')
             .eq('user_id', userId).returns<LeaderGroup[]>(),
-          api.from('registrations').select('id,group:event_groups(name,event:events(name))')
+          api.from('registrations').select('id,group:event_groups(name,event:events(id,name))')
             .eq('participant_id', userId).returns<OwnedRegistration[]>(),
           api.from('events').select('id,name').order('name'),
           api.from('organization_leaders').select('organization_id').eq('user_id',userId).limit(1),
@@ -202,17 +203,25 @@ function App() {
               <h2>Minhas inscrições</h2>
               {access.registrations.map(item => <div key={item.id}>
                 <p>{item.group?.event?.name} · {item.group?.name}</p>
-                <ParticipantPayments key={access.userId + item.id} api={client} registrationId={item.id} />
+                <ParticipantPayments key={access.userId + item.id} api={client} registrationId={item.id} eventId={item.group?.event?.id} />
               </div>)}
             </div>}
             {access.roles.includes('Líder') && !access.leaderGroups.length && <p>Aguardando vínculo a uma igreja e um evento.</p>}
             {access.events.length ? <ul>{access.events.map(event => <li key={event.id}>{event.name}</li>)}</ul> : <p>Nenhum evento disponível para este acesso.</p>}
           </>}
           <button disabled={busy} onClick={signOut}>Sair</button>
-          {access && canManage && <FinancialReport key={'financial:' + access.userId} api={client} refreshKey={catalogRevision + reportRevision} />}
+          {access && canManage && <Suspense key={'financial:' + access.userId} fallback={<p role="status">Carregando painel financeiro…</p>}>
+            <FinancialReport api={client} refreshKey={catalogRevision + reportRevision} />
+          </Suspense>}
           {access && access.leaderGroups.length > 0 && <PaymentReview key={'review:' + access.userId} api={client}
             groupIds={access.leaderGroups.map(group=>group.group_id)} onReviewed={()=>setReportRevision(value=>value+1)} />}
-          {access && access.organizations.length > 0 && <Catalog api={client} organizations={access.organizations} onEventsChange={refreshEvents} />}
+          {access && access.leaderGroups.length > 0 && <ManagedPayments key={'manage-payments:' + access.userId} api={client} userId={access.userId}
+            groups={access.leaderGroups.flatMap(({group_id,group})=>group ? [{
+              id:group_id,label:`${group.church?.name ?? group.name} · ${group.event?.name ?? 'Evento'}`,
+            }] : [])} refreshKey={reportRevision} onChanged={()=>setReportRevision(value=>value+1)} />}
+          {access && access.organizations.length > 0 && <Suspense key={'catalog:' + access.userId} fallback={<p role="status">Carregando cadastros…</p>}>
+            <Catalog api={client} organizations={access.organizations} onEventsChange={refreshEvents} />
+          </Suspense>}
           {access && (access.organizations.length > 0 || access.leaderGroups.length > 0) &&
             <Invitations key={'invitations:' + access.userId} api={client} organizations={access.organizations}
               leaderGroupIds={access.leaderGroups.map(group=>group.group_id)} catalogRevision={catalogRevision} />}
