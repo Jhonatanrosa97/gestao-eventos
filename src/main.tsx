@@ -3,7 +3,7 @@ import { useEffect, useState, type FormEvent } from 'react';
 import { createRoot } from 'react-dom/client';
 import { Catalog } from './Catalog';
 import { currentInvitation, InvitationAcceptance, Invitations } from './Invitations';
-import { currency } from './money';
+import { ParticipantPayments, PaymentReview } from './Payments';
 import './style.css';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -19,7 +19,7 @@ type LeaderGroup = {
   group: {name: string; church: {name: string} | null; event: {name: string} | null} | null;
 };
 type OwnedRegistration = {
-  id: string; price_cents: number;
+  id: string;
   group: {name: string; event: {name: string} | null} | null;
 };
 type Access = {
@@ -82,7 +82,7 @@ function App() {
           api.from('organization_admins').select('organization:organizations(id,name)').returns<{organization: Organization | null}[]>(),
           api.from('group_leaders').select('group_id,group:event_groups(name,church:churches(name),event:events(name))')
             .eq('user_id', userId).returns<LeaderGroup[]>(),
-          api.from('registrations').select('id,price_cents,group:event_groups(name,event:events(name))')
+          api.from('registrations').select('id,group:event_groups(name,event:events(name))')
             .eq('participant_id', userId).returns<OwnedRegistration[]>(),
           api.from('events').select('id,name').order('name'),
           api.from('organization_leaders').select('organization_id').eq('user_id',userId).limit(1),
@@ -196,14 +196,17 @@ function App() {
             </div>}
             {access.registrations.length > 0 && <div>
               <h2>Minhas inscrições</h2>
-              <ul>{access.registrations.map(item => <li key={item.id}>
-                {item.group?.event?.name} · {item.group?.name} · {currency.format(item.price_cents / 100)}
-              </li>)}</ul>
+              {access.registrations.map(item => <div key={item.id}>
+                <p>{item.group?.event?.name} · {item.group?.name}</p>
+                <ParticipantPayments key={access.userId + item.id} api={client} registrationId={item.id} />
+              </div>)}
             </div>}
             {access.roles.includes('Líder') && !access.leaderGroups.length && <p>Aguardando vínculo a uma igreja e um evento.</p>}
             {access.events.length ? <ul>{access.events.map(event => <li key={event.id}>{event.name}</li>)}</ul> : <p>Nenhum evento disponível para este acesso.</p>}
           </>}
           <button disabled={busy} onClick={signOut}>Sair</button>
+          {access && access.leaderGroups.length > 0 && <PaymentReview key={access.userId} api={client}
+            groupIds={access.leaderGroups.map(group=>group.group_id)} />}
           {access && access.organizations.length > 0 && <Catalog api={client} organizations={access.organizations} onEventsChange={refreshEvents} />}
           {access && (access.organizations.length > 0 || access.leaderGroups.length > 0) &&
             <Invitations key={access.userId} api={client} organizations={access.organizations}

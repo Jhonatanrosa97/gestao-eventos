@@ -49,6 +49,16 @@ Aplique `supabase/migrations/20261203020000_invitations.sql` depois da migraçã
 
 O ambiente de desenvolvimento usa uma caixa SMTP de captura e destinatários fictícios. O app gera o link privado para compartilhamento manual. A confirmação de e-mail da conta nova é enviada pelo Supabase Auth.
 
+## Pagamentos parciais
+
+Aplique `supabase/migrations/20261203030000_payments.sql` depois da migração de convites. A migração cria o bucket privado `payment-receipts`.
+
+- Na própria inscrição, o participante informa valor, data e meio de pagamento. Pode anexar JPG, PNG ou PDF de até 5 MB. O envio fica aguardando conferência.
+- Em **Conferência de pagamentos**, o líder do grupo pode baixar o anexo, verificar o recebimento e confirmar o pagamento ou rejeitá-lo com motivo. Somente confirmações do líder geram lançamentos no saldo.
+- Em **Minhas inscrições**, use **Atualizar saldo** para consultar o estado após a conferência. Valores excedentes aparecem separados. O histórico mantém os pagamentos informados e as respostas.
+
+Os testes locais verificam permissões, upload, confirmação, rejeição e confirmação repetida. Esta etapa usa registros de teste e simula o recebimento bancário.
+
 ## Verificações locais
 
 ```sh

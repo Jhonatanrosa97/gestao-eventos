@@ -12,6 +12,8 @@ const leaderMigration = await readFile(new URL('../migrations/20261203010000_lea
 
 const invitationMigration = await readFile(new URL('../migrations/20261203020000_invitations.sql', import.meta.url), 'utf8');
 
+const paymentMigration = await readFile(new URL('../migrations/20261203030000_payments.sql', import.meta.url), 'utf8');
+
 test('RLS protege leituras e limita cadastros aos administradores da organização', async t => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -206,6 +208,79 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
   await assert.rejects(accept(revoked),{code:'22023'});
   await as(53);
   await assert.rejects(accept(unconfirmed),{code:'22023'});
+
+  await db.exec(`
+    reset role;
+    create schema storage;
+    create table storage.buckets(id text primary key,name text,public boolean,file_size_limit integer,allowed_mime_types text[]);
+    create table storage.objects(bucket_id text references storage.buckets(id),name text,primary key(bucket_id,name));
+    alter table storage.objects enable row level security;
+    grant usage on schema storage to authenticated,anon;
+    grant select,insert on storage.objects to authenticated;
+  `);
+  await db.exec(paymentMigration);
+  const prepare = async (payment, amount, extension = null, registration = id(40)) => (await db.query(
+    "select public.prepare_payment($1,$2,$3,'2026-12-01','pix',null,$4) as result",[id(payment),registration,amount,extension],
+  )).rows[0].result;
+  const finish = payment => db.query('select public.finish_payment($1)',[id(payment)]);
+  const review = (payment, decision, reason=null) => db.query('select public.review_payment($1,$2,$3)',[id(payment),decision,reason]);
+  const balance = async () => {
+    const row = (await db.query('select confirmed_cents,pending_cents,balance_cents,excess_cents from registration_balances where registration_id=$1',[id(40)])).rows[0];
+    return row ? Object.values(row).map(Number) : null;
+  };
+  await as(1);
+  assert.deepEqual(await balance(),[0,0,25000,0]);
+  await assert.rejects(prepare(60,1000,null,id(41)),{code:'42501'});
+  await assert.rejects(prepare(60,0),{code:'22023'});
+  await assert.rejects(prepare(60,1000,'svg'),{code:'22023'});
+  assert.equal(await prepare(60,5400,'png'),'draft');
+  await assert.rejects(finish(60),{code:'22023'});
+  await db.query("insert into storage.objects values ('payment-receipts',$1)",[id(60)+'.png']);
+  await as(3);
+  assert.deepEqual((await db.query('select name from storage.objects')).rows,[]);
+  await assert.rejects(review(60,'confirmed'),{code:'22023'});
+  await as(1);
+  await finish(60);
+  await finish(60);
+  assert.equal(await prepare(60,5400,'png'),'pending');
+  assert.deepEqual(await balance(),[0,5400,25000,0]);
+  await assert.rejects(review(60,'confirmed'),{code:'42501'});
+  await assert.rejects(db.exec("update payment_submissions set status='confirmed'"),{code:'42501'});
+
+  for (const actor of [2,4,5]) {
+    await as(actor);
+    await assert.rejects(review(60,'confirmed'),{code:'42501'});
+    if (actor !== 5) {
+      assert.equal(await balance(),null);
+      assert.deepEqual((await db.query('select name from storage.objects')).rows,[]);
+    }
+  }
+  await as(3);
+  assert.deepEqual((await db.query('select name from storage.objects')).rows,[{name:id(60)+'.png'}]);
+  await review(60,'confirmed');
+  await review(60,'confirmed');
+  await assert.rejects(review(60,'rejected','Mudança indevida'),{code:'22023'});
+  await as(1);
+  assert.deepEqual(await balance(),[5400,0,19600,0]);
+  await prepare(61,2500);
+  await prepare(62,8000);
+  assert.deepEqual(await balance(),[5400,10500,19600,0]);
+  await as(3);
+  await assert.rejects(review(61,'rejected'),{code:'22023'});
+  await review(61,'rejected','Comprovante não corresponde ao valor.');
+  await as(1);
+  assert.deepEqual(await balance(),[5400,8000,19600,0]);
+  await as(3);
+  await review(62,'confirmed');
+  await as(1);
+  assert.deepEqual(await balance(),[13400,0,11600,0]);
+  await prepare(63,12000);
+  await as(3);
+  await review(63,'confirmed');
+  await as(1);
+  assert.deepEqual(await balance(),[25400,0,0,400]);
+  await db.exec('reset role');
+  assert.equal((await db.query('select count(*)::int as count from app_private.payment_audit where submission_id=$1',[id(60)])).rows[0].count,2);
 
   await db.exec('reset role; set role anon');
   await assert.rejects(ids('events'), {code: '42501'});

@@ -29,3 +29,14 @@ main.with-catalog { max-width: 60rem; }
 .assignments li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; border-bottom: 1px solid #d7e4df; padding: .7rem 0; }
 .invite-link { display: grid; gap: .5rem; margin-bottom: 1rem; }
 .catalog > form { margin-top: .75rem; }
+.payment-card { border: 1px solid #d7e4df; border-radius: .75rem; padding: 1rem; margin: .8rem 0; overflow-wrap: anywhere; }
+.payment-card h3 { margin-top: 0; }
+.payment-card fieldset { display: grid; gap: .75rem; border: 1px solid #d7e4df; border-radius: .5rem; margin: .75rem 0 0; min-width: 0; }
+.payment-card input, .payment-card textarea { box-sizing: border-box; width: 100%; min-height: 44px; padding: .5rem .75rem; border: 1px solid #79958c; border-radius: .5rem; font: inherit; }
+.payment-card textarea { min-height: 5rem; }
+.payment-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.balance-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .5rem; }
+.balance-summary div { padding: .6rem; background: #f1f6f4; border-radius: .5rem; }
+.balance-summary dd { margin: 0; font-weight: 750; }
+.payment-list { padding: 0; list-style: none; }
+.payment-list li { border-top: 1px solid #d7e4df; padding: .65rem 0; }
