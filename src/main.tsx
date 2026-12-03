@@ -1,0 +1,161 @@
+import { createClient, type Session } from '@supabase/supabase-js';
+import { useEffect, useState, type FormEvent } from 'react';
+import { createRoot } from 'react-dom/client';
+import './style.css';
+
+const url = import.meta.env.VITE_SUPABASE_URL;
+const key = import.meta.env.VITE_SUPABASE_PUBLISHABLE_KEY;
+const client = url && key?.startsWith('sb_publishable_') ? createClient(url, key) : null;
+const recoveryUrl = new URL('?recuperar=1', window.location.href);
+const isRecoveryPage = new URLSearchParams(location.search).has('recuperar');
+
+type Mode = 'login' | 'request' | 'reset';
+type Access = { name: string; roles: string[]; events: { id: string; name: string }[] };
+
+function App() {
+  const [ready, setReady] = useState(false);
+  const [session, setSession] = useState<Session | null>(null);
+  const [recovered, setRecovered] = useState(false);
+  const [mode, setMode] = useState<Mode>(isRecoveryPage ? 'reset' : 'login');
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+  const [access, setAccess] = useState<Access | null>(null);
+  const [accessError, setAccessError] = useState('');
+
+  useEffect(() => {
+    if (!client) return;
+    const { data: { subscription } } = client.auth.onAuthStateChange((event, nextSession) => {
+      if (event === 'PASSWORD_RECOVERY') {
+        setMode('reset');
+        setRecovered(true);
+      }
+      if (event === 'SIGNED_OUT') setRecovered(false);
+      setSession(nextSession);
+      setReady(true);
+    });
+    return () => subscription.unsubscribe();
+  }, []);
+
+  const userId = session?.user.id;
+  useEffect(() => {
+    setAccess(null);
+    setAccessError('');
+    if (!client || !userId || mode === 'reset') return;
+    const api = client;
+    let current = true;
+    async function load() {
+      try {
+        const [profile, admin, leader, registrations, events] = await Promise.all([
+          api.from('profiles').select('display_name').eq('id', userId).maybeSingle(),
+          api.from('organization_admins').select('organization_id').limit(1),
+          api.from('group_leaders').select('group_id').limit(1),
+          api.from('registrations').select('id').eq('participant_id', userId).limit(1),
+          api.from('events').select('id,name').order('name'),
+        ]);
+        if (!current) return;
+        if ([profile, admin, leader, registrations, events].some(result => result.error)) {
+          setAccessError('Não foi possível consultar seu acesso.');
+          return;
+        }
+        if (!profile.data) {
+          setAccessError('Este acesso está desativado ou ainda não foi liberado.');
+          return;
+        }
+        const roles = [];
+        if (admin.data?.length) roles.push('Administrador');
+        if (leader.data?.length) roles.push('Líder');
+        if (registrations.data?.length) roles.push('Participante');
+        setAccess({ name: profile.data.display_name, roles, events: events.data ?? [] });
+      } catch {
+        if (current) setAccessError('Não foi possível consultar seu acesso.');
+      }
+    }
+    void load();
+    return () => { current = false; };
+  }, [userId, mode]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!client || busy) return;
+    const fields = new FormData(event.currentTarget);
+    const email = String(fields.get('email') ?? '').trim();
+    const password = String(fields.get('password') ?? '');
+    setBusy(true);
+    setMessage('');
+    try {
+      if (mode === 'request') {
+        await client.auth.resetPasswordForEmail(email, { redirectTo: recoveryUrl.href });
+        setMessage('Se houver uma conta com esse e-mail, você receberá instruções para redefinir a senha.');
+      } else if (mode === 'reset' && recovered) {
+        const { error } = await client.auth.updateUser({ password });
+        if (error) {
+          setMessage('Não foi possível salvar a senha. Confira os requisitos ou solicite outro link.');
+          return;
+        }
+        history.replaceState(null, '', location.pathname);
+        setRecovered(false);
+        setMode('login');
+        setMessage('Senha atualizada.');
+      } else if (mode === 'login') {
+        const { error } = await client.auth.signInWithPassword({ email, password });
+        if (error) setMessage('Não foi possível entrar. Confira o e-mail e a senha.');
+      }
+    } catch {
+      setMessage(mode === 'request'
+        ? 'Se houver uma conta com esse e-mail, você receberá instruções para redefinir a senha.'
+        : 'Não foi possível concluir. Tente novamente.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function signOut() {
+    if (!client || busy) return;
+    setBusy(true);
+    try {
+      const { error } = await client.auth.signOut({ scope: 'local' });
+      setMessage(error ? 'Não foi possível sair. Tente novamente.' : '');
+    } catch {
+      setMessage('Não foi possível sair. Tente novamente.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <main>
+    <header>Evento em Dia</header>
+    <section aria-labelledby="title">
+      <h1 id="title">{mode === 'reset' ? 'Definir nova senha' : session ? 'Seus eventos' : mode === 'request' ? 'Recuperar senha' : 'Entrar'}</h1>
+      {!client ? <p>Configure a URL e a chave pública do Supabase para habilitar o acesso.</p> :
+        !ready ? <p role="status">Verificando sessão…</p> :
+        mode === 'reset' && !recovered ? <>
+          <p>Este link de recuperação está indisponível. Solicite um novo link para definir sua senha.</p>
+          <button onClick={() => { history.replaceState(null, '', location.pathname); setMode('request'); }}>Solicitar novo link</button>
+        </> :
+        session && mode === 'login' ? <>
+          {accessError && <p role="alert">{accessError}</p>}
+          {!access && !accessError && <p role="status">Carregando eventos…</p>}
+          {access && <>
+            <p>Olá, {access.name}.</p>
+            <p>{access.roles.length ? access.roles.join(' · ') : 'Nenhum perfil atribuído'}</p>
+            {access.events.length ? <ul>{access.events.map(event => <li key={event.id}>{event.name}</li>)}</ul> : <p>Nenhum evento disponível para este acesso.</p>}
+          </>}
+          <button disabled={busy} onClick={signOut}>Sair</button>
+        </> :
+        <form key={mode} onSubmit={submit}>
+          {mode !== 'reset' && <label>E-mail<input name="email" type="email" autoComplete="username" required /></label>}
+          {mode !== 'request' && <label>{mode === 'reset' ? 'Nova senha' : 'Senha'}
+            <input name="password" type="password" autoComplete={mode === 'reset' ? 'new-password' : 'current-password'} minLength={mode === 'reset' ? 8 : undefined} required />
+          </label>}
+          <button disabled={busy}>{busy ? 'Aguarde…' : mode === 'login' ? 'Entrar' : mode === 'request' ? 'Enviar instruções' : 'Salvar senha'}</button>
+          {mode !== 'reset' && <button type="button" className="secondary" disabled={busy} onClick={() => {
+            setMessage('');
+            setMode(mode === 'login' ? 'request' : 'login');
+          }}>{mode === 'login' ? 'Esqueci minha senha' : 'Voltar ao login'}</button>}
+        </form>}
+      <p role="status">{message}</p>
+    </section>
+  </main>;
+}
+
+createRoot(document.getElementById('root')!).render(<App />);
