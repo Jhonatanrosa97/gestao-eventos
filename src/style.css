@@ -25,3 +25,5 @@ main.with-catalog { max-width: 60rem; }
 .catalog-grid h3 { margin-top: 0; }
 .catalog-grid ul { padding: 0; }
 .catalog-grid li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; overflow-wrap: anywhere; padding: .4rem 0; }
+.assignments { padding: 0; list-style: none; }
+.assignments li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; border-bottom: 1px solid #d7e4df; padding: .7rem 0; }

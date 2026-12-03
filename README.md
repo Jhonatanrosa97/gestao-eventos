@@ -30,7 +30,13 @@ A autorização vem das associações no banco. Administradores são atribuídos
 
 Depois da migração inicial, aplique `supabase/migrations/20261203000000_churches_and_events.sql`. Entre como administrador e abra **Igrejas e eventos** na tela **Seus eventos**. Selecione uma organização para cadastrar ou editar igrejas e eventos. O formulário de eventos aceita preço em reais e datas opcionais, e o banco guarda os valores em centavos.
 
-O cadastro de igrejas fica no âmbito da organização. Os vínculos entre igrejas, grupos, líderes e inscrições serão tratados nas próximas entregas. As contas e os dados usados para desenvolvimento são fictícios.
+## Vínculos de líderes
+
+Aplique `supabase/migrations/20261203010000_leader_assignments.sql` depois da migração de cadastros. No painel administrativo, selecione a organização e abra **Vínculos de líderes**. Escolha o evento, a igreja e um líder elegível. A aplicação cria ou reutiliza o grupo daquele par de evento e igreja. É possível atribuir mais de um líder ou remover um vínculo.
+
+O cadastro de elegibilidade de uma conta na organização (`organization_leaders`) é feito pelo operador do ambiente nesta etapa. A migração preserva os grupos que já existiam e preenche a elegibilidade a partir de seus vínculos. Grupos legados sem igreja cadastrada continuam aparecendo pelo nome original. O fluxo de convites e o cadastro de novas contas pela interface serão tratados na próxima etapa.
+
+Ao entrar, o líder vê suas igrejas por evento. As políticas do banco protegem também consultas diretas à API. As contas e os dados usados para desenvolvimento são fictícios.
 
 ## Verificações locais
 

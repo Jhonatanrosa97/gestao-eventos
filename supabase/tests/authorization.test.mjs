@@ -8,6 +8,8 @@ const migration = await readFile(new URL('../migrations/20261202000000_foundatio
 
 const catalog = await readFile(new URL('../migrations/20261203000000_churches_and_events.sql', import.meta.url), 'utf8');
 
+const leaderMigration = await readFile(new URL('../migrations/20261203010000_leader_assignments.sql', import.meta.url), 'utf8');
+
 test('RLS protege leituras e limita cadastros aos administradores da organização', async t => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -103,6 +105,47 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
     assert.deepEqual(await ids(table), []);
   }
   assert.deepEqual((await db.query('select * from group_leaders')).rows, []);
+
+  await db.exec('reset role');
+  await db.exec(leaderMigration);
+  const churchA = (await db.query("select id from churches where name='Igreja atualizada'")).rows[0].id;
+  const churchB = (await db.query("insert into churches(organization_id,name) values ($1,'Igreja B vinculada') returning id",[id(10)])).rows[0].id;
+  const foreignChurch = (await db.query("select id from churches where name='Igreja externa'")).rows[0].id;
+  const assign = (event, church, leader, active = true) => db.query(
+    'select public.set_church_leader($1,$2,$3,$4)',[event, church, leader, active],
+  );
+  await as(5);
+  assert.deepEqual((await db.query('select user_id from organization_leaders order by user_id')).rows.map(x=>x.user_id),
+    [id(3),id(4),id(7)]);
+  await assign(id(20),churchA,id(3));
+  await assign(id(20),churchA,id(3));
+  await assign(id(20),churchB,id(4));
+  await assign(id(22),churchB,id(4));
+  await assert.rejects(assign(id(20),foreignChurch,id(3)), {code:'42501'});
+  await assert.rejects(assign(id(21),foreignChurch,id(3)), {code:'42501'});
+  await assert.rejects(assign(id(20),churchA,id(7)), {code:'42501'});
+  await assert.rejects(assign(id(20),churchA,id(8)), {code:'42501'});
+  assert.equal((await db.query("select count(*)::integer as count from group_leaders l join event_groups g on g.id=l.group_id where g.church_id is not null")).rows[0].count,3);
+
+  await as(3);
+  assert.deepEqual(await ids('churches'),[churchA]);
+  assert.deepEqual(await ids('events'),[id(20)]);
+  assert.deepEqual(await ids('registrations'),[id(40),id(43)]);
+  assert.deepEqual((await db.query('select distinct church_id from event_groups where church_id is not null')).rows,[{church_id:churchA}]);
+  assert.deepEqual((await db.query('select distinct user_id from group_leaders')).rows,[{user_id:id(3)}]);
+  await assert.rejects(assign(id(20),churchB,id(3)), {code:'42501'});
+
+  await as(4);
+  assert.deepEqual(await ids('churches'),[churchB]);
+  assert.deepEqual(await ids('events'),[id(20),id(22)]);
+  assert.deepEqual(await ids('registrations'),[id(41)]);
+  assert.deepEqual((await db.query('select distinct church_id from event_groups where church_id is not null')).rows,[{church_id:churchB}]);
+
+  await as(5);
+  await assign(id(22),churchB,id(4),false);
+  await assign(id(22),churchB,id(4),false);
+  await as(4);
+  assert.deepEqual(await ids('events'),[id(20)]);
 
   await db.exec('reset role; set role anon');
   await assert.rejects(ids('events'), {code: '42501'});

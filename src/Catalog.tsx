@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
+import { LeaderAssignments } from './LeaderAssignments';
 
 type Organization = { id: string; name: string };
 type Church = { id: string; name: string };
@@ -133,5 +134,7 @@ export function Catalog({api, organizations, onEventsChange}: {
         </li>)}</ul>
       </div>
     </div>}
+    {data && <LeaderAssignments key={organizationId} api={api} organizationId={organizationId}
+      churches={data.churches} events={data.events} revision={revision} />}
   </div>;
 }

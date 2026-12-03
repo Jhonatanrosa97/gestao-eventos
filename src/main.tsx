@@ -12,7 +12,14 @@ const isRecoveryPage = new URLSearchParams(location.search).has('recuperar');
 
 type Mode = 'login' | 'request' | 'reset';
 type Organization = { id: string; name: string };
-type Access = { name: string; roles: string[]; events: { id: string; name: string }[]; organizations: Organization[] };
+type LeaderGroup = {
+  group_id: string;
+  group: {name: string; church: {name: string} | null; event: {name: string} | null} | null;
+};
+type Access = {
+  name: string; roles: string[]; events: { id: string; name: string }[];
+  organizations: Organization[]; leaderGroups: LeaderGroup[];
+};
 
 function App() {
   const [ready, setReady] = useState(false);
@@ -50,7 +57,8 @@ function App() {
         const [profile, admin, leader, registrations, events] = await Promise.all([
           api.from('profiles').select('display_name').eq('id', userId).maybeSingle(),
           api.from('organization_admins').select('organization:organizations(id,name)').returns<{organization: Organization | null}[]>(),
-          api.from('group_leaders').select('group_id').limit(1),
+          api.from('group_leaders').select('group_id,group:event_groups(name,church:churches(name),event:events(name))')
+            .eq('user_id', userId).returns<LeaderGroup[]>(),
           api.from('registrations').select('id').eq('participant_id', userId).limit(1),
           api.from('events').select('id,name').order('name'),
         ]);
@@ -69,7 +77,7 @@ function App() {
         if (registrations.data?.length) roles.push('Participante');
         const organizations = (admin.data ?? []).flatMap(row => row.organization ? [row.organization] : []);
         organizations.sort((a, b) => a.name.localeCompare(b.name, 'pt-BR'));
-        setAccess({ name: profile.data.display_name, roles, events: events.data ?? [], organizations });
+        setAccess({ name: profile.data.display_name, roles, events: events.data ?? [], organizations, leaderGroups: leader.data ?? [] });
       } catch {
         if (current) setAccessError('Não foi possível consultar seu acesso.');
       }
@@ -148,6 +156,12 @@ function App() {
           {access && <>
             <p>Olá, {access.name}.</p>
             <p>{access.roles.length ? access.roles.join(' · ') : 'Nenhum perfil atribuído'}</p>
+            {access.leaderGroups.length > 0 && <div>
+              <h2>Minhas igrejas por evento</h2>
+              <ul>{access.leaderGroups.map(({group_id, group}) => group && <li key={group_id}>
+                {group.church?.name ?? group.name} · {group.event?.name ?? 'Evento'}
+              </li>)}</ul>
+            </div>}
             {access.events.length ? <ul>{access.events.map(event => <li key={event.id}>{event.name}</li>)}</ul> : <p>Nenhum evento disponível para este acesso.</p>}
           </>}
           <button disabled={busy} onClick={signOut}>Sair</button>
