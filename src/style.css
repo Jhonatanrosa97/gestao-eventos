@@ -48,3 +48,7 @@ main.with-catalog { max-width: 60rem; }
 .report-table td { min-width: 6.5rem; }
 .report-table tbody th { overflow-wrap: anywhere; }
 .report-dates { border-top: 1px solid #d7e4df; margin-top: 1rem; padding-top: .25rem; }
+.app-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .55rem; }
+.app-header > button { font-size: .875rem; }
+.install-help { flex-basis: 100%; padding: .65rem .85rem; background: #fff; border: 1px solid #d7e4df; border-radius: .6rem; font-size: .9rem; font-weight: 400; }
+.install-help p { margin: .25rem 0; }

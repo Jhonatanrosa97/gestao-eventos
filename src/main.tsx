@@ -5,6 +5,7 @@ import { Catalog } from './Catalog';
 import { currentInvitation, InvitationAcceptance, Invitations } from './Invitations';
 import { ParticipantPayments, PaymentReview } from './Payments';
 import { FinancialReport } from './FinancialReport';
+import { InstallApp } from './InstallApp';
 import './style.css';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -171,7 +172,7 @@ function App() {
 
   const canManage = Boolean(access && (access.organizations.length || access.leaderGroups.length));
   return <main className={session && mode === 'login' && canManage ? 'with-catalog' : undefined}>
-    <header>Evento em Dia</header>
+    <header className="app-header"><span>Evento em Dia</span>{import.meta.env.PROD && <InstallApp />}</header>
     <section aria-labelledby="title">
       <h1 id="title">{mode === 'reset' ? 'Definir nova senha' : invitation ? 'Convite para o Evento em Dia' : session ? 'Seus eventos' : mode === 'request' ? 'Recuperar senha' : 'Entrar'}</h1>
       {!client ? <p>Configure a URL e a chave pública do Supabase para habilitar o acesso.</p> :
@@ -233,3 +234,9 @@ function App() {
 }
 
 createRoot(document.getElementById('root')!).render(<App />);
+
+if (import.meta.env.PROD && 'serviceWorker' in navigator) {
+  void navigator.serviceWorker.register('/sw.js').catch(() => {
+    // Browsing remains available when the browser blocks service workers.
+  });
+}

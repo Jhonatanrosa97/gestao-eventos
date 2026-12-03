@@ -67,6 +67,12 @@ Aplique `supabase/migrations/20261203040000_financial_reports.sql` depois da mig
 - O CSV de inscrições inclui os resultados dos filtros em todas as páginas. O CSV de pagamentos confirmados usa o período opcional sobre a data informada do pagamento e os filtros de organização, evento e grupo.
 - Os relatórios contêm dados de teste no projeto de desenvolvimento. Os CSVs usam UTF-8, separador ponto e vírgula e valores em reais com vírgula decimal.
 
+## Instalação do PWA
+
+Gere a versão de teste com `npm run build` e abra com `npm run preview`. A instalação precisa de HTTPS ou de `localhost` no próprio dispositivo. Para testar em um celular físico, sirva o build em um ambiente de desenvolvimento HTTPS e cadastre a origem e o retorno de recuperação nas URLs de autenticação do Supabase antes de gerar convites.
+
+Use **Instalar aplicativo** quando o navegador mostrar essa opção. No iPhone, abra no Safari, toque em **Compartilhar** e escolha **Adicionar à Tela de Início**. Após instalar, autenticação, inscrições, comprovantes e pagamentos continuam exigindo conexão. O service worker guarda apenas a página de aviso de falta de conexão.
+
 ## Verificações locais
 
 ```sh
