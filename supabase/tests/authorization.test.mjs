@@ -19,6 +19,8 @@ const reportMigration = await readFile(new URL('../migrations/20261203040000_fin
 const pixMigration = await readFile(new URL('../migrations/20261203050000_event_pix.sql', import.meta.url), 'utf8');
 const correctionMigration = await readFile(new URL('../migrations/20261203060000_manual_payments_and_reversals.sql', import.meta.url), 'utf8');
 
+const congregationsMigration = await readFile(new URL('../migrations/20261203070000_congregation_directory.sql', import.meta.url), 'utf8');
+
 test('RLS protege leituras e limita cadastros aos administradores da organização', async t => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -403,12 +405,55 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
     {fields_changed:['instructions']},
   ]);
 
+  await db.exec('reset role');
+  await db.exec(congregationsMigration);
+  const denomination = (await db.query("insert into denominations(code,name) values ('TEST','Denominação fictícia') returning id")).rows[0].id;
+  await db.query('update organizations set denomination_id=$1 where id=$2',[denomination,id(10)]);
+  const directoryMember = (church,user,org=id(10)) => db.query(
+    "insert into congregation_leaders(church_id,organization_id,full_name,user_id) values ($1,$2,'Responsável fictício',$3) returning id",
+    [church,org,user],
+  );
+  await as(5);
+  assert.deepEqual(await ids('denominations'),[denomination]);
+  assert.deepEqual((await db.query('select church_id,registration_count from congregation_event_counts where event_id=$1 and church_id=$2',[id(20),churchA])).rows.map(r=>[r.church_id,Number(r.registration_count)]),[[churchA,1]]);
+  await db.query("insert into churches(organization_id,name) values ($1,'Nova congregação fictícia')",[id(10)]);
+  assert.equal((await db.query("select active from churches where name='Nova congregação fictícia'")).rows[0].active,true);
+  await assert.rejects(assign(id(20),churchA,id(3)),{code:'42501'});
+  const placeholder=(await directoryMember(churchA,null)).rows[0].id;
+  assert.equal((await db.query('select user_id from congregation_leaders where id=$1',[placeholder])).rows[0].user_id,null);
+  await assert.rejects(directoryMember(foreignChurch,id(3)),{code:'23503'});
+  await assert.rejects(directoryMember(churchA,id(6)),{code:'23503'});
+  await db.query('update congregation_leaders set user_id=$1 where id=$2',[id(3),placeholder]);
+  const leaderB = (await directoryMember(churchB,id(4))).rows[0].id;
+  await assign(id(20),churchA,id(3));
+  await assign(id(20),churchB,id(4));
+  await assert.rejects(assign(id(20),churchB,id(3)),{code:'42501'});
+  await db.query('update churches set active=false where id=$1',[churchA]);
+  await assert.rejects(assign(id(22),churchA,id(3)),{code:'42501'});
+  await as(3);
+  assert.deepEqual(await ids('churches'),[churchA]);
+  assert.equal((await db.query('select id from congregation_leaders')).rows.length,0);
+  assert.equal((await db.query('select church_id from congregation_event_counts')).rows.length,0);
+  assert.equal((await db.query('select count(*)::int as count from registrations where group_id=$1',[groupA])).rows[0].count,1);
+  assert.equal((await db.query('select count(*)::int as count from registrations where group_id=$1',[groupB])).rows[0].count,0);
+  await as(4);
+  assert.deepEqual(await ids('churches'),[churchB]);
+  assert.equal((await db.query('select count(*)::int as count from registrations where group_id=$1',[groupA])).rows[0].count,0);
+  await as(5);
+  await db.query('update congregation_leaders set active=false where id=$1',[leaderB]);
+  await db.query('update congregation_leaders set active=true where id=$1',[leaderB]);
+  await as(4);
+  assert.deepEqual(await ids('churches'),[]);
+  await as(51);
+  assert.deepEqual((await db.query('select group_id,price_cents from registrations')).rows,[{group_id:groupA,price_cents:17550}]);
+
   await db.exec('reset role; set role anon');
   await assert.rejects(ids('events'), {code: '42501'});
   await assert.rejects(accept(participantToken), {code:'42501'});
   await assert.rejects(report(), {code:'42501'});
   await assert.rejects(db.query('select pix_key from event_payment_settings'),{code:'42501'});
   await assert.rejects(record(71),{code:'42501'});
+  await assert.rejects(ids('denominations'),{code:'42501'});
 
   await db.exec('reset role');
   await assert.rejects(db.exec(`insert into registrations values

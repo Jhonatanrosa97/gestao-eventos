@@ -58,3 +58,9 @@ main.with-catalog { max-width: 60rem; }
 .pix-details { display: grid; gap: .5rem; }
 .pix-details dd { margin: 0; font-weight: 650; }
 .preserve-lines { white-space: pre-line; }
+.catalog li:has(.congregation-details) { flex-wrap: wrap; }
+.catalog li small { display: block; color: #47635c; }
+.catalog-grid label:has(input[type="search"]) { margin-top: .8rem; }
+.congregation-details { box-sizing: border-box; width: 100%; margin: .3rem 0 .6rem; padding: .75rem; border: 1px solid #d7e4df; border-radius: .65rem; background: #f1f6f4; }
+.congregation-details h4 { margin: .25rem 0 .6rem; }
+.congregation-details form { margin-bottom: 1rem; }

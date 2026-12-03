@@ -30,6 +30,14 @@ A autorização vem das associações no banco. Administradores são atribuídos
 
 Depois da migração inicial, aplique `supabase/migrations/20261203000000_churches_and_events.sql`. Entre como administrador e abra **Igrejas e eventos** na tela **Seus eventos**. Selecione uma organização para cadastrar ou editar igrejas e eventos. O formulário de eventos aceita preço em reais e datas opcionais, e o banco guarda os valores em centavos.
 
+## Denominações, congregações e responsáveis
+
+Aplique a migração `20261203070000_congregation_directory.sql` depois das migrações financeiras. Cada organização pode estar vinculada a uma denominação e mantém suas próprias congregações, eventos, inscrições e pagamentos.
+
+Em **Congregações e Líderes**, o administrador pode cadastrar, pesquisar, editar ou inativar congregações e consultar as inscrições por evento. Também pode cadastrar vários responsáveis, indicar nomes de exibição e vincular contas que já aceitaram convite. O vínculo por evento continua necessário. Nas organizações denominacionais, o líder também precisa de um cadastro ativo com a conta vinculada à congregação; remover esse vínculo revoga as atribuições anteriores. Inativar uma congregação impede novos vínculos de líderes e mantém o histórico.
+
+Cargas com nomes de responsáveis ficam fora do código-fonte. A associação de uma conta administrativa à organização é feita pelo operador do ambiente após verificar a identidade.
+
 ## Vínculos de líderes
 
 Aplique `supabase/migrations/20261203010000_leader_assignments.sql` depois da migração de cadastros. No painel administrativo, selecione a organização e abra **Vínculos de líderes**. Escolha o evento, a igreja e um líder elegível. A aplicação cria ou reutiliza o grupo daquele par de evento e igreja. É possível atribuir mais de um líder ou remover um vínculo.

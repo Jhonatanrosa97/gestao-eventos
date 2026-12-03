@@ -16,7 +16,7 @@ const recoveryUrl = new URL('?recuperar=1', window.location.href);
 const isRecoveryPage = new URLSearchParams(location.search).has('recuperar');
 
 type Mode = 'login' | 'request' | 'reset';
-type Organization = { id: string; name: string };
+type Organization = { id: string; name: string; denomination: {name:string} | null };
 type LeaderGroup = {
   group_id: string;
   group: {name: string; church: {name: string} | null; event: {name: string} | null} | null;
@@ -83,7 +83,7 @@ function App() {
       try {
         const [profile, admin, leader, registrations, events, eligible] = await Promise.all([
           api.from('profiles').select('display_name').eq('id', userId).maybeSingle(),
-          api.from('organization_admins').select('organization:organizations(id,name)').returns<{organization: Organization | null}[]>(),
+          api.from('organization_admins').select('organization:organizations(id,name,denomination:denominations(name))').returns<{organization: Organization | null}[]>(),
           api.from('group_leaders').select('group_id,group:event_groups(name,church:churches(name),event:events(name))')
             .eq('user_id', userId).returns<LeaderGroup[]>(),
           api.from('registrations').select('id,group:event_groups(name,event:events(id,name))')
@@ -171,9 +171,10 @@ function App() {
     if (!error) setAccess(previous => previous === access ? {...previous, events: data} : previous);
   }
 
+  const denominationName = access?.organizations.find(org=>org.denomination)?.denomination?.name;
   const canManage = Boolean(access && (access.organizations.length || access.leaderGroups.length));
   return <main className={session && mode === 'login' && canManage ? 'with-catalog' : undefined}>
-    <header className="app-header"><span>Evento em Dia</span>{import.meta.env.PROD && <InstallApp />}</header>
+    <header className="app-header"><span>{denominationName ? denominationName + ' — Gestão de Eventos' : 'Evento em Dia'}</span>{import.meta.env.PROD && <InstallApp />}</header>
     <section aria-labelledby="title">
       <h1 id="title">{mode === 'reset' ? 'Definir nova senha' : invitation ? 'Convite para o Evento em Dia' : session ? 'Seus eventos' : mode === 'request' ? 'Recuperar senha' : 'Entrar'}</h1>
       {!client ? <p>Configure a URL e a chave pública do Supabase para habilitar o acesso.</p> :
