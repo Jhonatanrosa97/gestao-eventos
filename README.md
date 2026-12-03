@@ -59,6 +59,14 @@ Aplique `supabase/migrations/20261203030000_payments.sql` depois da migração d
 
 Os testes locais verificam permissões, upload, confirmação, rejeição e confirmação repetida. Esta etapa usa registros de teste e simula o recebimento bancário.
 
+## Painel financeiro e relatórios
+
+Aplique `supabase/migrations/20261203040000_financial_reports.sql` depois da migração de pagamentos. O painel do administrador mostra as organizações que ele administra. O líder vê apenas os grupos que lhe foram atribuídos. O saldo individual do participante continua na própria inscrição.
+
+- O resumo e a tabela aceitam filtros por organização, evento, igreja ou grupo e situação da inscrição. Os cartões seguem os mesmos filtros da tabela. O valor em conferência aparece separado e ainda integra o saldo em aberto.
+- O CSV de inscrições inclui os resultados dos filtros em todas as páginas. O CSV de pagamentos confirmados usa o período opcional sobre a data informada do pagamento e os filtros de organização, evento e grupo.
+- Os relatórios contêm dados de teste no projeto de desenvolvimento. Os CSVs usam UTF-8, separador ponto e vírgula e valores em reais com vírgula decimal.
+
 ## Verificações locais
 
 ```sh

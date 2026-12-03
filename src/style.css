@@ -40,3 +40,11 @@ main.with-catalog { max-width: 60rem; }
 .balance-summary dd { margin: 0; font-weight: 750; }
 .payment-list { padding: 0; list-style: none; }
 .payment-list li { border-top: 1px solid #d7e4df; padding: .65rem 0; }
+.report-filters { margin: .75rem 0; }
+.report-table { max-width: 100%; overflow: auto; margin-bottom: .75rem; }
+.report-table table { width: 100%; border-collapse: collapse; }
+.report-table caption { text-align: left; font-weight: 700; padding: .5rem 0; }
+.report-table th, .report-table td { padding: .55rem; text-align: left; vertical-align: top; border-bottom: 1px solid #d7e4df; }
+.report-table td { min-width: 6.5rem; }
+.report-table tbody th { overflow-wrap: anywhere; }
+.report-dates { border-top: 1px solid #d7e4df; margin-top: 1rem; padding-top: .25rem; }

@@ -189,7 +189,7 @@ export function ParticipantPayments({api,registrationId}:{api:SupabaseClient;reg
   </div>;
 }
 
-export function PaymentReview({api,groupIds}:{api:SupabaseClient;groupIds:string[]}) {
+export function PaymentReview({api,groupIds,onReviewed}:{api:SupabaseClient;groupIds:string[];onReviewed:()=>void}) {
   const [entries,setEntries] = useState<(Payment & {registration: ReviewRegistration})[]>([]);
   const [version,setVersion] = useState(0);
   const [status,setStatus] = useState('');
@@ -233,6 +233,7 @@ export function PaymentReview({api,groupIds}:{api:SupabaseClient;groupIds:string
       setStatus(selection.decision === 'confirmed' ? 'Pagamento confirmado. O saldo foi atualizado.' : 'Pagamento rejeitado. O saldo não mudou.');
       setSelection(null);
       setVersion(v=>v+1);
+      onReviewed();
     } catch {
       setStatus('Não foi possível concluir a conferência. Atualize a fila e tente novamente.');
     } finally {

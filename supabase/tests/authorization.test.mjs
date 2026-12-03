@@ -14,6 +14,8 @@ const invitationMigration = await readFile(new URL('../migrations/20261203020000
 
 const paymentMigration = await readFile(new URL('../migrations/20261203030000_payments.sql', import.meta.url), 'utf8');
 
+const reportMigration = await readFile(new URL('../migrations/20261203040000_financial_reports.sql', import.meta.url), 'utf8');
+
 test('RLS protege leituras e limita cadastros aos administradores da organização', async t => {
   const db = new PGlite();
   t.after(() => db.close());
@@ -282,9 +284,49 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
   await db.exec('reset role');
   assert.equal((await db.query('select count(*)::int as count from app_private.payment_audit where submission_id=$1',[id(60)])).rows[0].count,2);
 
+  await as(8);
+  await prepare(64,3000,null,id(43));
+  await db.exec('reset role');
+  await db.exec(reportMigration);
+  const report = async (org=null,event=null,group=null,state=null,offset=0,limit=25)=>(await db.query(
+    'select public.read_financial_report($1,$2,$3,$4,$5,$6) as report',[org,event,group,state,offset,limit],
+  )).rows[0].report;
+  await as(3);
+  const groupReport = await report(id(10),id(20),id(30));
+  assert.equal(groupReport.total,2);
+  assert.equal(groupReport.confirmed_cents,25400);
+  assert.equal(groupReport.pending_cents,3000);
+  assert.equal(groupReport.balance_cents,20000);
+  assert.equal(groupReport.excess_cents,400);
+  assert.deepEqual(groupReport.rows.map(r=>r.registration_id),[id(40),id(43)]);
+  assert.equal((await report(null,id(20),null,'excess')).total,1);
+  assert.equal((await report(null,id(20),null,'partial')).total,0);
+  assert.equal((await report()).total,2);
+  assert.equal((await report(null,id(20),id(31))).total,0);
+  const secondPage = await report(null,null,null,null,1,1);
+  assert.equal(secondPage.total,2);
+  assert.deepEqual(secondPage.rows.map(r=>r.registration_id),[id(43)]);
+  const confirmed = await db.query("select amount_cents from confirmed_payment_report_rows where paid_on between '2026-12-01' and '2026-12-01' order by amount_cents");
+  assert.deepEqual(confirmed.rows.map(r=>r.amount_cents),[5400,8000,12000]);
+  assert.deepEqual((await db.query("select * from confirmed_payment_report_rows where paid_on >= '2026-12-02'")).rows,[]);
+  assert.deepEqual((await db.query('select distinct group_id from financial_scope')).rows,[{group_id:id(30)}]);
+
+  await as(4);
+  assert.equal((await report()).total,1);
+  assert.equal((await report(null,id(20),id(30))).total,0);
+  assert.deepEqual((await db.query('select * from confirmed_payment_report_rows')).rows,[]);
+  await as(5);
+  assert.equal((await report(id(10),id(20))).total,4);
+  assert.equal((await report(id(11))).total,0);
+  await as(1);
+  assert.equal((await report()).total,0);
+  assert.deepEqual((await db.query('select * from financial_report_rows')).rows,[]);
+  assert.deepEqual((await db.query('select * from financial_scope')).rows,[]);
+
   await db.exec('reset role; set role anon');
   await assert.rejects(ids('events'), {code: '42501'});
   await assert.rejects(accept(participantToken), {code:'42501'});
+  await assert.rejects(report(), {code:'42501'});
 
   await db.exec('reset role');
   await assert.rejects(db.exec(`insert into registrations values

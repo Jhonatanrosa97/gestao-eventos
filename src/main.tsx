@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { Catalog } from './Catalog';
 import { currentInvitation, InvitationAcceptance, Invitations } from './Invitations';
 import { ParticipantPayments, PaymentReview } from './Payments';
+import { FinancialReport } from './FinancialReport';
 import './style.css';
 
 const url = import.meta.env.VITE_SUPABASE_URL;
@@ -37,6 +38,7 @@ function App() {
   const [loadedAccess, setAccess] = useState<Access | null>(null);
   const [invitation, setInvitation] = useState(currentInvitation);
   const [catalogRevision, setCatalogRevision] = useState(0);
+  const [reportRevision, setReportRevision] = useState(0);
   const access = loadedAccess?.userId === session?.user.id ? loadedAccess : null;
   const [accessError, setAccessError] = useState('');
 
@@ -167,7 +169,8 @@ function App() {
     if (!error) setAccess(previous => previous === access ? {...previous, events: data} : previous);
   }
 
-  return <main className={session && mode === 'login' && access?.organizations.length ? 'with-catalog' : undefined}>
+  const canManage = Boolean(access && (access.organizations.length || access.leaderGroups.length));
+  return <main className={session && mode === 'login' && canManage ? 'with-catalog' : undefined}>
     <header>Evento em Dia</header>
     <section aria-labelledby="title">
       <h1 id="title">{mode === 'reset' ? 'Definir nova senha' : invitation ? 'Convite para o Evento em Dia' : session ? 'Seus eventos' : mode === 'request' ? 'Recuperar senha' : 'Entrar'}</h1>
@@ -205,8 +208,9 @@ function App() {
             {access.events.length ? <ul>{access.events.map(event => <li key={event.id}>{event.name}</li>)}</ul> : <p>Nenhum evento disponível para este acesso.</p>}
           </>}
           <button disabled={busy} onClick={signOut}>Sair</button>
+          {access && canManage && <FinancialReport key={access.userId} api={client} refreshKey={catalogRevision + reportRevision} />}
           {access && access.leaderGroups.length > 0 && <PaymentReview key={access.userId} api={client}
-            groupIds={access.leaderGroups.map(group=>group.group_id)} />}
+            groupIds={access.leaderGroups.map(group=>group.group_id)} onReviewed={()=>setReportRevision(value=>value+1)} />}
           {access && access.organizations.length > 0 && <Catalog api={client} organizations={access.organizations} onEventsChange={refreshEvents} />}
           {access && (access.organizations.length > 0 || access.leaderGroups.length > 0) &&
             <Invitations key={access.userId} api={client} organizations={access.organizations}
