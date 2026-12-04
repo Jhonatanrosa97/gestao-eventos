@@ -1,0 +1,29 @@
+.event-brand {
+  display: flex;
+  align-items: center;
+  gap: .8rem;
+  padding: .75rem;
+  border-radius: .55rem;
+  min-width: 0;
+  margin: .35rem 0 .65rem;
+}
+.event-brand img { display: block; width: auto; height: 2.85rem; flex: none; }
+.event-brand p { margin: 0; font-size: .9rem; }
+.event-brand strong { display: block; line-height: 1.25; font-size: 1.06rem; }
+.event-brand--card { background: #e9f6f7; border: 1px solid var(--event-teal); color: #16383a; }
+.event-brand--card p { color: var(--event-darkTeal); font-weight: 650; }
+.event-brand--login {
+  background: linear-gradient(120deg, #fff3e3, #ecf7f3);
+  border: 1px solid #d5b8a2;
+  color: #203b3b;
+  padding: 1rem;
+  margin: 0 0 1rem;
+}
+.event-brand--login img { height: 3.45rem; }
+.event-brand--login strong { font-size: 1.23rem; }
+.event-brand--login p { color: var(--event-darkTeal); font-weight: 650; }
+.event-brand--login .event-brand__tagline { color: #425856; font-weight: 400; margin-top: .15rem; }
+.event-brand-links { display: flex; flex-wrap: wrap; gap: .45rem 1rem; margin: .8rem 0 .3rem; }
+.event-brand-links a { color: #204f50; font-weight: 650; text-underline-offset: .16em; padding: .25rem 0; }
+.event-label { display: inline-flex; gap: .4rem; align-items: center; }
+.event-label img { width: auto; height: 1.65rem; flex: none; }

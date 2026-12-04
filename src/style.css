@@ -1,0 +1,88 @@
+:root {
+  font: 16px/1.5 system-ui, sans-serif;
+  color: #172b2b;
+  background: #f1f6f4;
+}
+body { margin: 0; }
+main { max-width: 34rem; margin: 0 auto; padding: clamp(1rem, 5vw, 3rem) 1rem; }
+header { color: #103f36; font-size: 1.25rem; font-weight: 800; margin-bottom: 1rem; }
+section { background: white; border: 1px solid #d7e4df; border-radius: 1rem; padding: clamp(1rem, 5vw, 2rem); }
+h1 { margin-top: 0; }
+form, label { display: grid; gap: .5rem; }
+form { gap: 1rem; }
+input, button { box-sizing: border-box; font: inherit; min-height: 44px; padding: .5rem .75rem; border-radius: .5rem; }
+input { width: 100%; border: 1px solid #79958c; }
+button { cursor: pointer; border: 1px solid #12634f; background: #12634f; color: white; font-weight: 650; }
+button.secondary { background: white; color: #12634f; }
+button:disabled { opacity: .65; cursor: wait; }
+:focus-visible { outline: 3px solid #ab6b08; outline-offset: 3px; }
+[role="status"]:empty { display: none; }
+select { box-sizing: border-box; width: 100%; font: inherit; min-height: 44px; padding: .5rem; background: white; border: 1px solid #79958c; border-radius: .5rem; }
+main.with-catalog { max-width: 60rem; }
+.catalog { margin-top: 1.5rem; border-top: 1px solid #d7e4df; padding-top: 1rem; }
+.catalog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr)); gap: 1.2rem; }
+.catalog-grid > div { padding: 1rem; border: 1px solid #d7e4df; border-radius: .75rem; min-width: 0; }
+.catalog-grid h3 { margin-top: 0; }
+.catalog-grid ul { padding: 0; }
+.catalog-grid li { display: flex; align-items: center; justify-content: space-between; gap: .75rem; overflow-wrap: anywhere; padding: .4rem 0; }
+.assignments { padding: 0; list-style: none; }
+.assignments li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .75rem; border-bottom: 1px solid #d7e4df; padding: .7rem 0; }
+.invite-link { display: grid; gap: .5rem; margin-bottom: 1rem; }
+.catalog > form { margin-top: .75rem; }
+.payment-card { border: 1px solid #d7e4df; border-radius: .75rem; padding: 1rem; margin: .8rem 0; overflow-wrap: anywhere; }
+.payment-card h3 { margin-top: 0; }
+.payment-card fieldset { display: grid; gap: .75rem; border: 1px solid #d7e4df; border-radius: .5rem; margin: .75rem 0 0; min-width: 0; }
+.payment-card input, .payment-card textarea { box-sizing: border-box; width: 100%; min-height: 44px; padding: .5rem .75rem; border: 1px solid #79958c; border-radius: .5rem; font: inherit; }
+.payment-card textarea { min-height: 5rem; }
+.payment-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.balance-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .5rem; }
+.balance-summary div { padding: .6rem; background: #f1f6f4; border-radius: .5rem; }
+.balance-summary dd { margin: 0; font-weight: 750; }
+.payment-list { padding: 0; list-style: none; }
+.payment-list li { border-top: 1px solid #d7e4df; padding: .65rem 0; }
+.report-filters { margin: .75rem 0; }
+.report-table { max-width: 100%; overflow: auto; margin-bottom: .75rem; }
+.report-table table { width: 100%; border-collapse: collapse; }
+.report-table caption { text-align: left; font-weight: 700; padding: .5rem 0; }
+.report-table th, .report-table td { padding: .55rem; text-align: left; vertical-align: top; border-bottom: 1px solid #d7e4df; }
+.report-table td { min-width: 6.5rem; }
+.report-table tbody th { overflow-wrap: anywhere; }
+.report-dates { border-top: 1px solid #d7e4df; margin-top: 1rem; padding-top: .25rem; }
+.app-header { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .55rem; }
+.app-header > button { font-size: .875rem; }
+.install-help { flex-basis: 100%; padding: .65rem .85rem; background: #fff; border: 1px solid #d7e4df; border-radius: .6rem; font-size: .9rem; font-weight: 400; }
+.install-help p { margin: .25rem 0; }
+.check-option { display: flex; align-items: center; gap: .5rem; min-height: 44px; }
+.check-option input { width: 1.2rem; min-height: auto; }
+.catalog textarea { box-sizing: border-box; min-height: 4rem; padding: .55rem .75rem; font: inherit; color: inherit; border: 1px solid #79958c; border-radius: .5rem; }
+.pix-details { display: grid; gap: .5rem; }
+.pix-details dd { margin: 0; font-weight: 650; }
+.preserve-lines { white-space: pre-line; }
+.catalog li:has(.congregation-details) { flex-wrap: wrap; }
+.catalog li small { display: block; color: #47635c; }
+.catalog-grid label:has(input[type="search"]) { margin-top: .8rem; }
+.congregation-details { box-sizing: border-box; width: 100%; margin: .3rem 0 .6rem; padding: .75rem; border: 1px solid #d7e4df; border-radius: .65rem; background: #f1f6f4; }
+.congregation-details h4 { margin: .25rem 0 .6rem; }
+.congregation-details form { margin-bottom: 1rem; }
+.price-adjustment { padding: .65rem 0 .9rem; }
+.auth-hint { margin: 0; color: #365c56; }
+.auth-switch { margin-top: 1.25rem; padding-top: 1rem; border-top: 1px solid #d7e4df; }
+.auth-switch p { margin: 0 0 .25rem; }
+.auth-switch a { display: inline-flex; align-items: center; min-height: 44px; color: #125345; font-weight: 750; text-underline-offset: .2em; }
+.branded-auth > section { border-color: #c8d8d1; }
+.branded-auth > section > h1 { color: #123f40; letter-spacing: -.05em; }
+.branded-auth .auth-switch { background: #edf5f1; border: 0; border-inline-start: 3px solid #528483; padding: .55rem .85rem; }
+.participant-profile { border: 1px solid #c8d8d1; background: #f6faf8; border-radius: .7rem; padding: clamp(.9rem, 3vw, 1.4rem); margin: 1rem 0; }
+.participant-profile h2 { margin-top: 0; }
+.participant-profile input[readonly] { background: #edf4ef; color: #213d37; }
+.participant-profile p[role="alert"] { color: #822d1e; }
+.registration-note { border-inline-start: 3px solid #528483; padding-inline-start: .75rem; }
+.event-scope { display: grid; gap: .7rem; margin: .65rem 0 1rem; }
+.event-scope a, .event-scope select { color: #125345; }
+.retreat-profile-fields { min-width: 0; display: grid; gap: .85rem; margin: 0; padding: .9rem 1rem 1rem; border: 1px solid #bdd0c8; border-radius: .5rem; }
+.retreat-profile-fields legend { font-weight: 750; padding-inline: .25rem; }
+.retreat-profile-fields p { margin: 0; }
+.registration-contacts { margin-block: .5rem; }
+.registration-contacts dl { display: grid; gap: .5rem; padding: .65rem .85rem; margin: .45rem 0; background: #edf5f1; border-radius: .4rem; }
+.registration-contacts dd { margin: 0; overflow-wrap: anywhere; }
+.registration-contacts dt { font-weight: 750; }
