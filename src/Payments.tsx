@@ -70,7 +70,14 @@ function PaymentHistoryDetails({payment}:{payment:Payment}) {
 }
 
 function BalanceSummary({balance}:{balance:Balance}) {
+  const percent = balance.price_cents > 0
+    ? Math.min(100, Math.floor(100 * balance.confirmed_cents / balance.price_cents))
+    : null;
   return <>
+    {percent !== null && <label className="payment-progress">
+      <span>Pagamento confirmado <strong>{percent}%</strong></span>
+      <progress value={Math.min(balance.confirmed_cents, balance.price_cents)} max={balance.price_cents} />
+    </label>}
     <dl className="balance-summary">
       <div><dt>Valor da inscrição</dt><dd>{money(balance.price_cents)}</dd></div>
       <div><dt>Pago e confirmado</dt><dd>{money(balance.confirmed_cents)}</dd></div>

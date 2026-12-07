@@ -35,6 +35,9 @@ main.with-catalog { max-width: 60rem; }
 .payment-card input, .payment-card textarea { box-sizing: border-box; width: 100%; min-height: 44px; padding: .5rem .75rem; border: 1px solid #79958c; border-radius: .5rem; font: inherit; }
 .payment-card textarea { min-height: 5rem; }
 .payment-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin: .5rem 0; }
+.payment-progress { margin-top: 1rem; gap: .35rem; }
+.payment-progress span { display: flex; justify-content: space-between; }
+.payment-progress progress { width: 100%; height: .75rem; accent-color: #12634f; }
 .balance-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 10rem), 1fr)); gap: .5rem; }
 .balance-summary div { padding: .6rem; background: #f1f6f4; border-radius: .5rem; }
 .balance-summary dd { margin: 0; font-weight: 750; }

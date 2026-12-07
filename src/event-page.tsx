@@ -107,10 +107,9 @@ function EventPage() {
       <section className="retreat__hero" aria-labelledby="retreat-title">
         <h1 id="retreat-title" className="retreat__sr">{theme.title} {theme.year}</h1>
         <div className="retreat__stage">
-          <div className="retreat__stage-media" aria-hidden="true" />
-          <div className="retreat__wrap retreat__stage-content">
+          <div className="retreat__stage-content">
             <p className="retreat__eyebrow">{theme.kind}</p>
-            <h2>{theme.tagline}</h2>
+            <h2>Ouvindo <em>a voz de Deus</em></h2>
             <div className="retreat__stage-actions">
               <a className="retreat__button" href={mainLink}>{mainAction}</a>
               <a className="retreat__stage-link" href="#conceito">Conheça o retiro</a>
@@ -130,7 +129,6 @@ function EventPage() {
           <h2 id="retreat-introduction"><span>Menos ruído.</span> <span>Mais presença.</span></h2>
           <div>
             <p>Em meio a tantas vozes, o Alta Frequência é um convite a parar e ouvir a voz de Deus. São quatro dias de adoração, comunhão e busca por Deus.</p>
-            <p className="retreat__scripture">João 10:27</p>
           </div>
         </div>
       </section>

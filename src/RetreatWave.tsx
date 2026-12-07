@@ -1,36 +1,45 @@
 import { useEffect, useRef } from 'react';
 
-const loopDuration = 6000;
+const loopDuration = 14000;
 const turn = 2 * Math.PI;
 const reducedMotion = '(prefers-reduced-motion: reduce)';
 
 function drawWave(context: CanvasRenderingContext2D, width: number, height: number, elapsed: number) {
   const phase = turn * elapsed / loopDuration;
-  const samples = width < 800 ? 121 : 261;
+  const samples = width < 540 ? 96 : 144;
+  const layers = width < 540 ? 28 : 40;
+  // The bands drift apart and resolve into a single sweeping ridge each cycle.
+  const dispersion = (1 - Math.cos(phase)) / 2;
   context.clearRect(0, 0, width, height);
+  const ink = context.createLinearGradient(0, 0, width, height * .3);
+  ink.addColorStop(0, '#5da1a2');
+  ink.addColorStop(.42, '#91dfe2');
+  ink.addColorStop(.67, '#f4e7cd');
+  ink.addColorStop(.84, '#efa03f');
+  ink.addColorStop(1, '#f76508');
+  context.strokeStyle = ink;
 
-  const traces = [
-    { color: 'rgba(247, 101, 8, .7)', weight: 1, amplitude: 0.24, offset: 1.5, band: 0.57 },
-    { color: 'rgba(145, 223, 226, .4)', weight: 1, amplitude: 0.32, offset: 0.65, band: 0.51 },
-    { color: '#91dfe2', weight: 1.6, amplitude: 0.42, offset: 0, band: 0.47 },
-  ];
-
-  for (const trace of traces) {
+  for (let layer = 0; layer < layers; layer++) {
+    const depth = layer / (layers - 1);
+    const offset = depth - .5;
+    const crest = .52 + .12 * Math.sin(phase) + offset * .22;
     context.beginPath();
-    for (let index = 0; index < samples; index++) {
-      const position = index / (samples - 1);
-      const orbit = phase - turn * position + trace.offset;
-      const envelope = 0.15 + 0.85 * Math.pow(0.5 + 0.5 * Math.cos(orbit), 5);
-      const ripple = Math.sin(32 * Math.PI * position - phase * 2 + trace.offset);
-      const y = height * (trace.band + trace.amplitude * ripple * envelope);
-      const x = position * width;
-      if (index === 0) context.moveTo(x, y);
-      else context.lineTo(x, y);
+    for (let i = 0; i <= samples; i++) {
+      const x = i / samples;
+      const distance = (x - crest) / .19;
+      const envelope = Math.exp(-distance * distance);
+      const ridge = Math.cos(distance * 2.5 + offset * dispersion * 3.2);
+      const echo = Math.sin(x * turn * 3 - phase + depth * 4);
+      const y = .62 + offset * .37 - .32 * envelope * ridge
+        + .045 * dispersion * echo - .12 * x;
+      if (i === 0) context.moveTo(0, y * height);
+      else context.lineTo(x * width, y * height);
     }
-    context.lineWidth = trace.weight;
-    context.strokeStyle = trace.color;
+    context.globalAlpha = .4 + .5 * depth;
+    context.lineWidth = layer === layers - 1 ? 1.6 : 1;
     context.stroke();
   }
+  context.globalAlpha = 1;
 }
 
 export function RetreatWave({paused,onToggle}:{paused:boolean;onToggle:()=>void}) {
@@ -63,9 +72,13 @@ export function RetreatWave({paused,onToggle}:{paused:boolean;onToggle:()=>void}
     };
 
     const animate = (time: number) => {
-      if (previous !== undefined) elapsed.current = (elapsed.current + time - previous) % loopDuration;
-      previous = time;
-      paint();
+      if (previous === undefined) previous = time;
+      const delta = time - previous;
+      if (delta >= 1000 / 30) {
+        elapsed.current = (elapsed.current + delta) % loopDuration;
+        previous = time;
+        paint();
+      }
       frame = requestAnimationFrame(animate);
     };
 
@@ -101,10 +114,13 @@ export function RetreatWave({paused,onToggle}:{paused:boolean;onToggle:()=>void}
     };
   }, [paused]);
 
-  return <>
+  return <div className="retreat__signal-panel">
     <canvas className="retreat__wave" ref={canvas} aria-hidden="true" />
-    <button type="button" className="retreat__motion-button" onClick={onToggle}>
-      {paused ? 'Retomar animação' : 'Pausar animação'}
-    </button>
-  </>;
+    <div className="retreat__signal-controls">
+      <span>João 10:27</span>
+      <button type="button" className="retreat__motion-button" onClick={onToggle}>
+        {paused ? 'Retomar animação' : 'Pausar animação'}
+      </button>
+    </div>
+  </div>;
 }

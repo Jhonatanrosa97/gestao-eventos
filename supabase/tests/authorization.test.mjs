@@ -753,4 +753,29 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
     ('${id(45)}','${id(21)}','${id(30)}','${id(2)}',100)`), {code: '23503'});
   await assert.rejects(db.exec(`insert into registrations values
     ('${id(45)}','${id(20)}','${id(30)}','${id(1)}',100)`), {code: '23505'});
+
+  await t.test('restaura inscrições, financeiro e permissões em uma segunda base fictícia', async t => {
+    const archive = await db.dumpDataDir('gzip');
+    const restored = new PGlite({loadDataDir:archive});
+    t.after(() => restored.close());
+    for (const query of [
+      'select * from registrations order by id',
+      'select * from payment_submissions order by id',
+      'select * from registration_balances order by registration_id',
+      'select * from group_leaders order by group_id, user_id',
+      'select * from storage.objects order by bucket_id, name',
+    ]) {
+      const expected = (await db.query(query)).rows;
+      assert.ok(expected.length > 0, query);
+      assert.deepEqual((await restored.query(query)).rows, expected, query);
+    }
+    await restored.exec('set role authenticated');
+    for (const [leader, participants] of [[3, [80]], [206, [208, 209]]]) {
+      await restored.query("select set_config('request.jwt.claim.sub', $1, false)", [id(leader)]);
+      const {rows} = await restored.query(
+        'select participant_id from registrations where group_id=$1 order by participant_id', [preparedGroup],
+      );
+      assert.deepEqual(rows.map(row => row.participant_id), participants.map(id));
+    }
+  });
 });

@@ -108,3 +108,5 @@ npm run build
 ```
 
 A suíte aplica a migração em PostgreSQL via PGlite e exercita isolamento entre participantes, grupos, eventos e organizações, bloqueio de perfil, falta de acesso anônimo e permissões de escrita no cadastro. A identidade é simulada para testar as políticas. O login, a recuperação por e-mail e a integração com o Supabase hospedado exigem um teste separado com o projeto de desenvolvimento.
+
+O teste de restauração cria uma cópia da base fictícia em memória, abre a cópia em outra instância e compara inscrições, pagamentos, saldos, vínculos de líderes e referências a comprovantes. Também verifica o acesso de dois líderes após a restauração. Antes do piloto, repita a conferência em um projeto Supabase de teste restaurado a partir do backup e abra um arquivo recuperado do bucket privado. Os arquivos do bucket precisam de uma cópia própria.

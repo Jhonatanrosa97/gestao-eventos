@@ -1,13 +1,13 @@
 :root {
   color-scheme: light;
-  background: #f3e6d1;
+  background: #f6f2e9;
   font: 16px/1.5 system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
 }
 
 body { margin: 0; }
 
 .retreat {
-  --paper: #f3e6d1;
+  --paper: #f6f2e9;
   --ink: #101b18;
   --quiet: #465c53;
   --orange: var(--event-orange, #f76508);
@@ -74,93 +74,87 @@ body { margin: 0; }
 .retreat a.retreat__button:hover { background: var(--red); color: var(--paper); }
 .retreat a.retreat__button:focus-visible { outline-color: var(--red); }
 
-.retreat__hero { background: #081714; color: var(--paper); }
+.retreat__hero { background: var(--paper); color: var(--ink); }
 .retreat__stage {
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
   display: grid;
-  align-items: center;
-  min-height: clamp(31rem, 69svh, 47rem);
+  width: min(100%, 108rem);
+  margin-inline: auto;
 }
-.retreat__stage-media {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background:
-    radial-gradient(ellipse at 85% 34%, #33646575, transparent 58%),
-    linear-gradient(152deg, #081714 24%, #142b28 67%, #081714 100%);
+.retreat__stage-content {
+  align-self: center;
+  min-width: 0;
+  padding: clamp(2rem, 5.5vw, 5.5rem) var(--gutter);
 }
-.retreat__stage-content { position: relative; z-index: 1; padding-block: 3rem 8rem; }
 .retreat__eyebrow {
-  margin: 0 0 1rem;
-  color: var(--cyan);
-  font-size: .9rem;
-  font-weight: 750;
-  letter-spacing: .14em;
+  margin: 0 0 clamp(.85rem, 2vw, 1.65rem);
+  color: var(--red);
+  font: 700 .875rem/1.2 system-ui, sans-serif;
+  letter-spacing: .15em;
   text-transform: uppercase;
 }
 .retreat .retreat__stage-content h2 {
-  max-width: 11ch;
-  font-size: clamp(3rem, 9.7vw, 8.25rem);
-  line-height: .95;
-  text-wrap: balance;
+  font: 500 clamp(3.4rem, 8.3vw, 8.8rem)/.97 Georgia, 'Times New Roman', serif;
+  letter-spacing: -.065em;
 }
-.retreat__stage-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: .5rem 1.25rem;
-  align-items: center;
-  margin-top: clamp(1.2rem, 4vw, 2rem);
-}
-.retreat__stage-actions a.retreat__button { background: var(--cyan); color: var(--ink); }
-.retreat__stage-actions a.retreat__button:hover { background: var(--paper); color: var(--ink); }
-.retreat__stage-actions a.retreat__button:focus-visible { outline-color: var(--cyan); }
+.retreat__stage-content h2 em { display: block; font-weight: 400; }
+.retreat__stage-actions { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem 1.2rem; margin-top: clamp(1.25rem, 3vw, 3rem); }
+.retreat__stage-actions a.retreat__button { color: white; background: #293e37; }
+.retreat__stage-actions a.retreat__button:hover { background: var(--red); }
 .retreat__stage-link { display: inline-flex; min-height: 44px; align-items: center; text-underline-offset: .25em; }
-.retreat__stage-link:hover { color: var(--cyan); }
-.retreat__availability { margin: .65rem 0 0; font-size: .92rem; }
-.retreat__wave {
-  position: absolute;
-  z-index: 0;
-  inset: auto 0 .8rem;
-  width: 100%;
-  height: clamp(6rem, 18vw, 13rem);
-  pointer-events: none;
-  opacity: .9;
-  mask-image: linear-gradient(90deg, transparent, #000 40% 94%, transparent);
+.retreat__stage-link:hover { color: var(--red); }
+.retreat__availability { margin: .5rem 0 0; color: var(--quiet); font-size: .875rem; }
+.retreat__signal-panel {
+  position: relative;
+  overflow: hidden;
+  isolation: isolate;
+  min-height: clamp(13rem, 62vw, 23rem);
+  background: radial-gradient(ellipse at 70% 55%, #274044 0%, #15292d 45%, #111d20 90%);
 }
-.retreat__motion-button {
+.retreat__wave { display: block; position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.retreat__signal-controls {
   position: absolute;
-  z-index: 2;
-  inset: auto var(--gutter) .5rem auto;
+  inset: auto 1rem .5rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
   min-height: 44px;
-  padding: 0 .75rem;
-  background: #081714;
-  border: 1px solid #f3e6d179;
-  color: var(--paper);
-  font: 650 .8rem/1 system-ui, sans-serif;
+  color: #d1ddda;
+  border-top: 1px solid #acc9c342;
+  font-size: .875rem;
+}
+.retreat__signal-controls span { font: italic 1.05rem Georgia, serif; }
+.retreat__motion-button {
+  min-height: 44px;
+  padding: .35rem .25rem;
+  border: 0;
+  color: inherit;
+  background: transparent;
+  font: inherit;
   cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: .25em;
 }
 .retreat__motion-button:hover { color: var(--cyan); }
 .retreat a.retreat__hero-details {
   display: flex;
   flex-wrap: wrap;
   justify-content: space-between;
+  gap: .25rem 1.5rem;
   align-items: center;
-  gap: .2rem 1.5rem;
+  padding: .95rem var(--gutter);
   min-height: 56px;
-  padding: .8rem var(--gutter);
-  background: var(--cyan);
   color: var(--ink);
-  font-weight: 750;
+  background: var(--paper);
+  border-block: 1px solid #263d3452;
+  font-weight: 600;
   text-decoration: none;
 }
-.retreat__hero-details:hover span:last-child { text-decoration: underline; text-underline-offset: .22em; }
+.retreat__hero-details:hover span { text-decoration: underline; text-underline-offset: .25em; }
 .retreat a.retreat__hero-details:focus-visible { outline-offset: -5px; }
 
 .retreat :is(h2, .retreat__dossier-grid strong) {
-  font: 900 clamp(2.35rem, 6.75vw, 6.9rem)/.91 var(--display);
-  letter-spacing: -.068em;
+  font: 650 clamp(2.35rem, 5.4vw, 5.4rem)/1.02 var(--display);
+  letter-spacing: -.052em;
 }
 .retreat h2 { margin: 0; }
 .retreat__introduction { border-bottom: 1px solid #101b1838; padding-block: clamp(2.4rem, 6vw, 5.6rem); }
@@ -168,8 +162,6 @@ body { margin: 0; }
 .retreat__introduction h2 span { display: block; }
 .retreat__introduction h2 span + span { color: var(--red); }
 .retreat__introduction p { max-width: 34ch; margin: 0; color: var(--quiet); font-size: clamp(1rem, 1.65vw, 1.35rem); }
-
-.retreat__introduction .retreat__scripture { margin-top: 1rem; font-size: .95rem; font-weight: 750; }
 
 .retreat__dossier, .retreat__pricing, .retreat__access, .retreat__faq { padding-block: clamp(2.8rem, 7vw, 6.4rem); }
 .retreat__dossier-grid {
@@ -191,7 +183,8 @@ body { margin: 0; }
   line-height: 1;
 }
 
-.retreat__pricing { background: var(--orange); }
+.retreat__pricing { background: #173235; color: var(--paper); }
+.retreat__pricing .retreat__lot-amount { color: var(--cyan); }
 .retreat__pricing-heading { display: grid; align-items: end; gap: .85rem 2rem; margin-bottom: 1.5rem; }
 .retreat__pricing-heading p { margin: 0; max-width: 37ch; font-weight: 620; }
 .retreat__lots { list-style: none; padding: 0; margin: 0; border-top: 1px solid; border-bottom: 1px solid; }
@@ -256,6 +249,10 @@ body { margin: 0; }
 .retreat__footer-end a { display: inline-flex; align-items: center; min-height: 44px; text-underline-offset: .18em; }
 
 @media (min-width: 760px) {
+  .retreat__stage { grid-template-columns: 49% 51%; min-height: clamp(25rem, 37vw, 40rem); }
+  .retreat__signal-controls { inset-inline: clamp(1rem, 2.5vw, 3rem); }
+  .retreat__stage-content { padding-right: 1rem; }
+
   .retreat__nav .retreat__nav-section { display: inline-flex; }
   .retreat__introduction-inner, .retreat__pricing-heading, .retreat__access-inner { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); }
   .retreat__dossier-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
