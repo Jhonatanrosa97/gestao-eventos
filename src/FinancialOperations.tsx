@@ -8,14 +8,14 @@ type Entry = {id: string; participant: {display_name: string} | null};
 type Operation = {
   id: string; group_name: string; submitted_by:string; kind: string; destination: string; amount_cents: number;
   distributed_cents: number; method: string; status: string; receipt_path: string | null;
-  reported_at: string; effective_at: string | null; submitted_by_name: string;
+  reported_at: string; effective_at: string | null; submitted_by_name: string; receiver:string | null;
   allocations: {registration_id:string;amount_cents:number}[];
   history: {at: string; actor: string; action: string; reason: string | null}[];
 };
 const bucket = 'financial-receipts';
 const labels: Record<string,string> = {
   draft:'Rascunho', pending:'Em conferência', confirmed:'Confirmado', rejected:'Rejeitado', reversed:'Estornado',
-  submitted:'Enviado', pix:'Pix', card:'Cartão', cash:'Recebido em espécie', transfer:'Transferência', other:'Outro',
+  submitted:'Enviado', pix:'Pix', card:'Cartão', cash:'Dinheiro', cancelled:'Cancelado', transfer:'Transferência', other:'Outro',
 };
 const amount = (cents: number) => currency.format(cents/100);
 const br = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo', dateStyle:'short',timeStyle:'short'});
@@ -31,6 +31,7 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
   const [allocations,setAllocations] = useState<Record<string,string>>({});
   const [release,setRelease] = useState<{group:string;enabled:boolean}|null>(null);
   const readOnly = !group || release?.group!==group || !release.enabled;
+  const [method,setMethod] = useState('pix');
   const [filter,setFilter] = useState(admin ? 'pending' : '');
   const [search,setSearch] = useState('');
   const [total,setTotal] = useState('');
@@ -92,11 +93,14 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
         try { format = await validateReceipt(receipt); }
         catch {setMessage('Anexe um PDF, JPG ou PNG válido de até 5 MB.');return;}
       }
-      const created = await api.rpc('create_financial_operation',{
-        p_id:operationId,p_group:group,p_kind:'payment',p_destination:value('destination'),
-        p_amount:cents,p_method:value('method'),p_reported:value('reported'),p_receiver:null,
-        p_note:value('note'),p_extension:format?.extension ?? null,p_allocations:rows,
-      });
+      const common = {
+        p_id:operationId,p_group:group,p_destination:value('destination'),
+        p_amount:cents,p_reported:value('reported'),p_note:value('note'),
+        p_extension:format?.extension ?? null,p_allocations:rows,
+      };
+      const created = method==='cash'
+        ? await api.rpc('create_cash_receipt',{...common,p_receiver:value('receiver'),p_declared:fields.has('cash_declared')})
+        : await api.rpc('create_financial_operation',{...common,p_kind:'payment',p_method:method,p_receiver:null});
       if (created.error) throw Error();
       if (receipt && format && typeof created.data==='string') {
         const upload = await api.storage.from(bucket).upload(created.data,receipt,{contentType:format.contentType,upsert:false});
@@ -115,6 +119,7 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
       setTotal('');
       setAllocations({});
       form.reset();
+      setMethod('pix');
       setVersion(value=>value+1);
     } catch {
       setMessage('Não foi possível concluir. Confira os campos e repita com os mesmos dados.');
@@ -188,6 +193,32 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
     }
   }
 
+  async function cancel(event: FormEvent<HTMLFormElement>, item: Operation) {
+    event.preventDefault();
+    if (readOnly || busy || item.submitted_by!==userId || item.status!=='pending') return;
+    const fields = new FormData(event.currentTarget);
+    const reason = String(fields.get('reason') ?? '').trim();
+    if (!reason || !fields.has('cancel_confirmed')) {
+      setMessage('Informe o motivo e confirme o cancelamento.');
+      return;
+    }
+    setBusy(true);
+    try {
+      const {error} = await api.rpc('cancel_pending_financial_operation',{
+        p_id:item.id,p_reason:reason,p_confirmed:true,
+      });
+      if (error) throw error;
+      setMessage('Recebimento cancelado. A justificativa foi registrada no histórico.');
+      setVersion(value=>value+1);
+      onChanged();
+    } catch {
+      setMessage('Não foi possível cancelar este recebimento. Atualize o painel e confira a situação.');
+      setVersion(value=>value+1);
+    } finally {
+      setBusy(false);
+    }
+  }
+
   return <section className="catalog" id="dashboard-financial-operations" tabIndex={-1} aria-labelledby="financial-operations-title">
     <h2 id="financial-operations-title">Conferência financeira</h2>
     <p>Registre recebimentos feitos fora do aplicativo. A conferência atualiza os saldos e o histórico.</p>
@@ -203,9 +234,16 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
           <option value="">Selecione</option><option value="congregation">Recebido pela congregação</option>
           <option value="organization">Recebido diretamente pela organização</option>
         </select></label>
-        <label>Método<select name="method">{['pix','card'].map(method=><option key={method} value={method}>{labels[method]}</option>)}</select></label>
+        <label>Método<select name="method" value={method} onChange={event=>setMethod(event.target.value)}>{['pix','card','cash'].map(method=><option key={method} value={method}>{labels[method]}</option>)}</select></label>
         <label>Data e hora informadas em Brasília<input type="datetime-local" name="reported" required /></label>
         <label>Valor total (R$)<input value={total} inputMode="decimal" onChange={event=>setTotal(event.target.value)} required /></label>
+        {method==='cash' && <fieldset>
+          <legend>Declaração de recebimento em dinheiro</legend>
+          <label>Nome de quem recebeu<input name="receiver" required minLength={2} maxLength={120} /></label>
+          <label className="check-option"><input type="checkbox" name="cash_declared" required />
+            Confirmo o recebimento em dinheiro na data, no destino e no valor informados.
+          </label>
+        </fieldset>}
         <fieldset>
           <legend>Distribuição por inscrito</legend>
           <label>Buscar participante<input type="search" value={search} onChange={event=>setSearch(event.target.value)} /></label>
@@ -234,7 +272,7 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
           </ul>
           <p aria-live="polite">Distribuído {amount(distributed)} · {(parsePrice(total) ?? 0)>=distributed?'Falta distribuir':'Distribuição excedente'} {amount(Math.abs((parsePrice(total) ?? 0)-distributed))}</p>
         </fieldset>
-        <label>Comprovante (obrigatório para Pix)<input type="file" name="receipt" accept="image/png,image/jpeg,application/pdf" /></label>
+        <label>{method==='cash'?'Recibo interno (opcional)':'Comprovante (obrigatório para Pix)'}<input type="file" name="receipt" accept="image/png,image/jpeg,application/pdf" /></label>
         <label>Observações<textarea name="note" maxLength={500} /></label>
         <button disabled={busy}>{parsePrice(total)!==distributed?'Salvar rascunho':'Enviar para conferência'}</button>
       </form>
@@ -245,7 +283,7 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
     <p role="status">{message}</p>
     <label>Situação da conferência<select value={filter} onChange={event=>setFilter(event.target.value)}>
       <option value="">Todas</option>
-      {['pending','confirmed','rejected','draft','reversed'].map(status=><option value={status} key={status}>{labels[status]}</option>)}
+      {['pending','confirmed','rejected','draft','reversed','cancelled'].map(status=><option value={status} key={status}>{labels[status]}</option>)}
     </select></label>
     {!items.some(item=>!filter || item.status===filter) && <p>Nenhum lançamento nessa situação.</p>}
     {items.filter(item=>!filter || item.status===filter).map(item=><article className="payment-card" key={item.id} data-operation-id={item.id}>
@@ -254,6 +292,7 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
       <dl className="balance-summary">
         <div><dt>Registrado por</dt><dd>{item.submitted_by_name}</dd></div>
         <div><dt>Destino</dt><dd>{item.destination==='congregation'?'Congregação':'Organização'}</dd></div>
+        {item.method==='cash' && <div><dt>Recebido por</dt><dd>{item.receiver}</dd></div>}
         <div><dt>Data informada</dt><dd>{br.format(new Date(item.reported_at))}</dd></div>
         <div><dt>Data comprovada</dt><dd>{item.effective_at?br.format(new Date(item.effective_at)):'Aguardando conferência'}</dd></div>
         {item.history.find(entry=>entry.action==='confirmed') && <div><dt>Conferido por</dt>
@@ -268,6 +307,16 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
               .filter(allocation=>allocation.registration_id===entry.id).map(allocation=>(allocation.amount_cents/100).toFixed(2))[0]} />
           </label>)}
           <button disabled={busy}>Salvar distribuição</button>
+        </form>
+      </details>}
+      {!readOnly && item.kind==='payment' && item.status==='pending' && item.submitted_by===userId && <details>
+        <summary>Cancelar recebimento</summary>
+        <form onSubmit={event=>void cancel(event,item)}>
+          <label>Motivo do cancelamento<textarea name="reason" required maxLength={500} /></label>
+          <label className="check-option"><input type="checkbox" name="cancel_confirmed" required />
+            Confirmo o cancelamento deste recebimento.
+          </label>
+          <button disabled={busy}>Confirmar cancelamento</button>
         </form>
       </details>}
       {!readOnly && admin && item.submitted_by===userId && item.kind==='payment' && item.status==='pending' &&

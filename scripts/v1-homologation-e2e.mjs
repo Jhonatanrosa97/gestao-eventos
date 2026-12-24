@@ -388,6 +388,57 @@ try {
     assert.equal(localSql(`select status from app_private.financial_operations where id='${ownId}';`),'pending');
     paused();
   });
+  if(migrations.some(file=>file.startsWith('20261224140926_'))) {
+    await step('Dinheiro com recibo privado e cancelamento pelo autor no perfil iPhone',async()=>{
+      const a=await signedIn('applicant');
+      const b=await signedIn('outsider');
+      const before=await a.from('registration_balances').select('confirmed_cents,pending_cents,balance_cents').eq('registration_id',personalId).single();
+      assert.ifError(before.error);
+      await app(leader);
+      await button(leader,'Pagamentos').click();
+      await button(leader,'Recebimentos externos').click();
+      await notice(leader,'Registrar recebimento externo').click();
+      const form=leader.locator('#novo-lancamento-financeiro form');
+      await form.locator('select[name=destination]').selectOption('congregation');
+      await form.locator('select[name=method]').selectOption('cash');
+      await form.getByLabel('Nome de quem recebeu').fill('Recebedor de ensaio');
+      await form.getByRole('checkbox',{name:/Confirmo o recebimento em dinheiro/}).check();
+      await form.locator('input[name=reported]').fill(new Date(Date.now()-4*3600000).toISOString().slice(0,16));
+      await form.getByLabel('Valor total (R$)').fill('15,00');
+      await form.getByRole('checkbox',{name:participant+' editado',exact:true}).check();
+      await form.getByLabel('Valor da parcela de '+participant+' editado (R$)').fill('15,00');
+      const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6okQAAAAASUVORK5CYII=','base64');
+      await form.locator('input[type=file]').setInputFiles({name:'recibo.png',mimeType:'image/png',buffer:png});
+      await button(form,'Enviar para conferência').click();
+      await show(notice(leader,'Enviado para conferência do administrador.'));
+      const operations=await a.rpc('read_financial_operations',{p_group:fixture.retreatA});
+      assert.ifError(operations.error);
+      const cash=operations.data.find(row=>row.method==='cash');
+      assert.equal(cash.status,'pending');
+      assert.ok(cash.receipt_path);
+      const pending=await a.from('registration_balances').select('confirmed_cents,pending_cents,balance_cents').eq('registration_id',personalId).single();
+      assert.ifError(pending.error);
+      assert.equal(pending.data.pending_cents,before.data.pending_cents+1500);
+      assert.equal((await b.rpc('cancel_pending_financial_operation',{p_id:cash.id,p_reason:'Ensaio',p_confirmed:true})).error?.code,'42501');
+      assert.ok((await b.storage.from('financial-receipts').download(cash.receipt_path)).error);
+      const item=leader.locator('[data-operation-id="'+cash.id+'"]');
+      await item.locator('summary').filter({hasText:'Cancelar recebimento'}).click();
+      await item.getByLabel('Motivo do cancelamento').fill('Duplicidade simulada no ambiente local');
+      await item.getByRole('checkbox',{name:/Confirmo o cancelamento/}).check();
+      await button(item,'Confirmar cancelamento').click();
+      await show(notice(leader,'Recebimento cancelado.'));
+      const after=await a.from('registration_balances').select('confirmed_cents,pending_cents,balance_cents').eq('registration_id',personalId).single();
+      assert.ifError(after.error);
+      assert.deepEqual(after.data,before.data);
+      assert.ok(!(await a.storage.from('financial-receipts').download(cash.receipt_path)).error);
+      const result=(await a.rpc('read_financial_operations',{p_group:fixture.retreatA})).data.find(row=>row.id===cash.id);
+      assert.equal(result.status,'cancelled');
+      assert.equal(result.history.filter(row=>row.action==='cancelled').length,1);
+      await noOverflow(leader);
+      await shot(leader,'14-dinheiro-cancelado-iphone.png');
+      paused();
+    });
+  }
   await step('Evento encerrado mantém consulta e fecha edição interna',async()=>{
     localSql(`update public.events set status='closed' where id='${fixture.retreat}';`);
     await app(leader);

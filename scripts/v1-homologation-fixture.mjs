@@ -85,6 +85,8 @@ export async function setupFixture() {
   for (const file of operational) {
     await apply(new URL(file,migrationPath));
   }
+  const cash=migrations.find(name=>name.startsWith('20261224140926_'));
+  if(cash) await apply(new URL(cash,migrationPath));
   paused();
   assert.equal(identities(),before,'Um gatilho ou seu estado mudou.');
 
@@ -132,5 +134,5 @@ export async function setupFixture() {
     assert.ok(price,'Nenhum lote vigente na data do ensaio.');
     return {price,official};
   };
-  return {fixture, identitiesForTest, signedIn, calendar, paused, migrations:[...candidate,...operational], coverage:JSON.parse(readGuards())};
+  return {fixture, identitiesForTest, signedIn, calendar, paused, migrations:[...candidate,...operational,...(cash?[cash]:[])], coverage:JSON.parse(readGuards())};
 }
