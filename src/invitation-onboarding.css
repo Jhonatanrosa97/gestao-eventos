@@ -1,0 +1,134 @@
+.invitation-entry {
+  max-width: 34rem;
+  padding-block-start: max(1rem, env(safe-area-inset-top));
+  padding-block-end: max(1.5rem, env(safe-area-inset-bottom));
+  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
+}
+
+.invitation-entry > .app-header {
+  justify-content: center;
+  margin-bottom: 1.25rem;
+  color: #103f36;
+  font-size: clamp(1.4rem, 5vw, 1.75rem);
+  letter-spacing: -.045em;
+}
+
+.invitation-entry > section {
+  min-width: 0;
+  padding: clamp(1rem, 4.65vw, 1.75rem);
+}
+
+.invitation-entry h1 {
+  margin: 0 0 1rem;
+  color: #172b2b;
+  font-size: clamp(1.5rem, 5.6vw, 2.125rem);
+  line-height: 1.15;
+  letter-spacing: -.042em;
+  text-wrap: balance;
+}
+
+.onboarding-context {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  margin: 0 0 1.2rem;
+  padding: .8rem 0;
+  border-radius: .7rem;
+  background: #e7f0ed;
+}
+
+.onboarding-context > div { min-width: 0; padding-inline: .8rem; }
+.onboarding-context > div + div { border-inline-start: 1px solid #b2c6be; }
+.onboarding-context dt { color: #365c56; font-size: .87rem; }
+.onboarding-context dd {
+  margin: .12rem 0 0;
+  font-size: 1.05rem;
+  font-weight: 760;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.onboarding-form form { gap: .9rem; }
+.onboarding-form label { gap: .3rem; font-size: .95rem; font-weight: 680; }
+.onboarding-form input {
+  min-width: 0;
+  min-height: 48px;
+  padding: .55rem .75rem;
+  border-color: #9aafa7;
+  color: #172b2b;
+  background: white;
+  font-size: 1rem;
+  font-weight: 450;
+}
+
+.onboarding-form input[readonly] { background: #eaf1ee; }
+.onboarding-form input[aria-invalid="true"] { border-color: #a22924; }
+.onboarding-password { display: grid; gap: .3rem; min-width: 0; }
+.onboarding-password-box { display: grid; align-items: center; }
+.onboarding-password-box > * { grid-area: 1 / 1; }
+.onboarding-password-box input { padding-inline-end: 5rem; }
+.onboarding-password-box button { justify-self: end; margin-inline-end: .25rem; }
+
+.onboarding-form .onboarding-primary,
+.onboarding-confirmation .onboarding-primary {
+  min-height: 48px;
+  width: 100%;
+  padding-inline: .8rem;
+  font-size: 1rem;
+  line-height: 1.2;
+  font-weight: 760;
+}
+
+.onboarding-text-button {
+  min-height: 44px;
+  padding: .25rem .6rem;
+  border: 0;
+  background: transparent;
+  color: #0c5b47;
+  line-height: 1.3;
+  font-size: .95rem;
+  font-weight: 710;
+}
+
+.onboarding-form .onboarding-small,
+.onboarding-confirmation .onboarding-small {
+  margin: 0;
+  color: #365c56;
+  font-size: .875rem;
+  line-height: 1.35;
+  font-weight: 450;
+}
+
+.onboarding-form > .onboarding-small { text-align: center; }
+.onboarding-form .onboarding-back { display: block; margin: .25rem auto 0; }
+.onboarding-error {
+  margin: 0;
+  color: #9f221e;
+  font-size: .875rem;
+  line-height: 1.35;
+}
+
+.onboarding-message { padding: .65rem .75rem; margin-block: .75rem; background: #fef1ef; border-radius: .45rem; }
+.onboarding-session { display: grid; gap: .65rem; }
+.onboarding-session p { margin: 0; overflow-wrap: anywhere; }
+
+.onboarding-confirmation {
+  display: grid;
+  justify-items: center;
+  gap: .86rem;
+  padding-block: .5rem;
+  text-align: center;
+}
+
+.onboarding-confirmation h1 { margin: 0; }
+.onboarding-confirmation p { margin: 0; color: #36534f; }
+.onboarding-envelope { width: 3rem; height: 3rem; color: #12634f; }
+.onboarding-confirmation .onboarding-recipient {
+  box-sizing: border-box;
+  width: 100%;
+  border-radius: .6rem;
+  padding: .7rem .8rem;
+  background: #e7f0ed;
+  color: #172b2b;
+  font-weight: 680;
+  overflow-wrap: anywhere;
+}

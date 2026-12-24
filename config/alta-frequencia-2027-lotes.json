@@ -1,0 +1,39 @@
+{
+  "eventKey": "alta-frequencia-2027",
+  "timeZone": "America/Sao_Paulo",
+  "lots": [
+    {
+      "name": "1º lote",
+      "startsOn": "2026-12-07",
+      "lastDay": "2027-01-04",
+      "endsBefore": "2027-01-05",
+      "priceCents": 25000,
+      "pixDepositCents": 10000,
+      "minimumDepositCents": 10000,
+      "balanceDueOn": "2027-01-08",
+      "creditInstallments": true
+    },
+    {
+      "name": "2º lote",
+      "startsOn": "2027-01-05",
+      "lastDay": "2027-02-01",
+      "endsBefore": "2027-02-02",
+      "priceCents": 26000,
+      "pixDepositCents": null,
+      "minimumDepositCents": null,
+      "balanceDueOn": null,
+      "creditInstallments": false
+    },
+    {
+      "name": "3º lote",
+      "startsOn": "2027-02-02",
+      "lastDay": null,
+      "endsBefore": null,
+      "priceCents": 27000,
+      "pixDepositCents": null,
+      "minimumDepositCents": null,
+      "balanceDueOn": null,
+      "creditInstallments": false
+    }
+  ]
+}

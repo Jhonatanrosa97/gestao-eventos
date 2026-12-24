@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { currency } from './money';
+import { expectedCents, type FinancialTotals } from './financialSummary';
 import { makeCsv } from './financialCsv';
 
 type Scope = {
@@ -12,10 +13,7 @@ type Registration = Scope & {
   registration_id:string; participant_name:string; price_cents:number; confirmed_cents:number;
   pending_cents:number; balance_cents:number; excess_cents:number; payment_state:State;
 };
-type Summary = {
-  total:number; confirmed_cents:number; pending_cents:number; balance_cents:number; excess_cents:number;
-  rows:Registration[];
-};
+type Summary = FinancialTotals & {rows:Registration[]};
 type Confirmed = Scope & {
   submission_id:string; participant_name:string; paid_on:string; method:string; amount_cents:number;
 };
@@ -46,7 +44,9 @@ function downloadCsv(name:string,rows:(string|number)[][]) {
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
 
-export function FinancialReport({api,refreshKey,scopeEventId}: {api:SupabaseClient; refreshKey:number; scopeEventId?:string}) {
+export function FinancialReport({api,refreshKey,scopeEventId,leaderGroupIds}: {
+  api:SupabaseClient; refreshKey:number; scopeEventId?:string; leaderGroupIds?:string[];
+}) {
   const [scope,setScope] = useState<Scope[]>([]);
   const [organization,setOrganization] = useState('');
   const [event,setEvent] = useState('');
@@ -88,6 +88,7 @@ export function FinancialReport({api,refreshKey,scopeEventId}: {api:SupabaseClie
   },[api,refreshKey,version,scopeEventId]);
 
   const scopedEvent = scopeEventId ?? event;
+  const scopedGroup = leaderGroupIds ? (leaderGroupIds.includes(group) ? group : leaderGroupIds[0]) : group;
   useEffect(()=>{
     let current = true;
     async function load() {
@@ -95,7 +96,7 @@ export function FinancialReport({api,refreshKey,scopeEventId}: {api:SupabaseClie
       setReportError(false);
       try {
         const {data,error} = await api.rpc('read_financial_report',{
-          p_organization_id:organization || null,p_event_id:scopedEvent || null,p_group_id:group || null,
+          p_organization_id:organization || null,p_event_id:scopedEvent || null,p_group_id:scopedGroup || null,
           p_state:state || null,p_offset:page*pageSize,p_limit:pageSize,
         });
         if (error || !data || typeof data !== 'object' || Array.isArray(data) ||
@@ -115,10 +116,10 @@ export function FinancialReport({api,refreshKey,scopeEventId}: {api:SupabaseClie
     }
     void load();
     return ()=>{current=false;};
-  },[api,organization,scopedEvent,group,state,page,version,refreshKey]);
+  },[api,organization,scopedEvent,scopedGroup,state,page,version,refreshKey]);
 
   function filteredScope() {
-    return {...(organization && {organization_id:organization}),...(scopedEvent && {event_id:scopedEvent}),...(group && {group_id:group})};
+    return {...(organization && {organization_id:organization}),...(scopedEvent && {event_id:scopedEvent}),...(scopedGroup && {group_id:scopedGroup})};
   }
 
   async function exportRegistrations() {
@@ -188,9 +189,9 @@ export function FinancialReport({api,refreshKey,scopeEventId}: {api:SupabaseClie
   const organizations = options(scope,'organization_id','organization_name');
   const events = options(scope.filter(row=>!organization || row.organization_id===organization),'event_id','event_name');
   const groups = options(scope.filter(row=>(!organization || row.organization_id===organization) &&
-    (!scopedEvent || row.event_id===scopedEvent)),'group_id','group_name');
+    (!scopedEvent || row.event_id===scopedEvent) && (!leaderGroupIds || (row.group_id && leaderGroupIds.includes(row.group_id)))),'group_id','group_name');
 
-  return <div className="catalog">
+  return <div className="catalog" id="dashboard-financial-report" tabIndex={-1}>
     <h2>Painel financeiro</h2>
     <div className="catalog-grid report-filters">
       {!scopeEventId && <><label>Organização<select value={organization} onChange={change=>{
@@ -201,9 +202,9 @@ export function FinancialReport({api,refreshKey,scopeEventId}: {api:SupabaseClie
         setEvent(change.target.value);setGroup('');setPage(0);
       }}><option value="">Todos os permitidos</option>
         {events.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label></>}
-      <label>Igreja ou grupo<select value={group} onChange={change=>{
+      <label>Igreja ou grupo<select value={scopedGroup} onChange={change=>{
         setGroup(change.target.value);setPage(0);
-      }}><option value="">Todos os permitidos</option>
+      }}>{!leaderGroupIds && <option value="">Todos os permitidos</option>}
         {groups.map(([id,name])=><option key={id} value={id}>{name}</option>)}</select></label>
       <label>Situação da inscrição<select value={state} onChange={change=>{
         setState(change.target.value);setPage(0);
@@ -215,6 +216,7 @@ export function FinancialReport({api,refreshKey,scopeEventId}: {api:SupabaseClie
     {reportError && <p role="alert">Não foi possível carregar o painel financeiro.</p>}
     {loading ? <p role="status">Carregando o financeiro…</p> : summary && <>
       <dl className="balance-summary">
+        <div><dt>Total previsto</dt><dd>{formatted(expectedCents(summary))}</dd></div>
         <div><dt>Inscrições</dt><dd>{summary.total.toLocaleString('pt-BR')}</dd></div>
         <div><dt>Confirmado</dt><dd>{formatted(summary.confirmed_cents)}</dd></div>
         <div><dt>Em conferência</dt><dd>{formatted(summary.pending_cents)}</dd></div>
@@ -230,8 +232,8 @@ export function FinancialReport({api,refreshKey,scopeEventId}: {api:SupabaseClie
               <th scope="col">Situação</th></tr></thead>
             <tbody>{summary.rows.map(row=><tr key={row.registration_id}>
               <th scope="row">{row.participant_name}</th><td>{row.event_name}<br />{row.group_name}</td>
-              <td>{formatted(row.confirmed_cents)}</td><td>{formatted(row.pending_cents)}</td>
-              <td>{formatted(row.balance_cents)}</td><td>{states[row.payment_state]}</td>
+              <td data-label="Confirmado">{formatted(row.confirmed_cents)}</td><td data-label="Em conferência">{formatted(row.pending_cents)}</td>
+              <td data-label="Em aberto">{formatted(row.balance_cents)}</td><td data-label="Situação">{states[row.payment_state]}</td>
             </tr>)}</tbody>
           </table>
         </div>

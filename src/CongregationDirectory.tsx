@@ -1,3 +1,4 @@
+import { appPath } from './eventBranding';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 
@@ -97,8 +98,7 @@ export function CongregationDirectory({api,churchId,organizationId,onChanged}:{
   async function issueInvite(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!inviting || busy) return;
-    const fields = new FormData(event.currentTarget);
-    const email = String(fields.get('email') ?? '').trim();
+    const email = String(new FormData(event.currentTarget).get('email') ?? '').trim();
     setBusy(true);
     setStatus('');
     setInviteLink('');
@@ -107,13 +107,13 @@ export function CongregationDirectory({api,churchId,organizationId,onChanged}:{
         p_directory_leader_id:inviting.id,p_email:email,
       });
       if (error || typeof data!=='string') throw Error();
-      const invite = new URL('/',location.origin);
+      const invite = new URL(appPath,location.origin);
       invite.hash = new URLSearchParams({convite:data}).toString();
       setInviteLink(invite.href);
       setRevision(v=>v+1);
       setStatus('Convite gerado. O link vale por 7 dias.');
     } catch {
-      setStatus('Não foi possível gerar o convite. Confira o e-mail e se o líder ainda está sem conta vinculada.');
+      setStatus('Não foi possível gerar o convite. Confira o e-mail e se o líder está sem conta vinculada.');
     } finally {
       setBusy(false);
     }
@@ -139,7 +139,7 @@ export function CongregationDirectory({api,churchId,organizationId,onChanged}:{
       </li>)}</ul> : <p>Nenhum líder cadastrado.</p>}
       {inviting && <div className="invite-link">
         <h4>Convite para {inviting.full_name}</h4>
-        <p>A conta que confirmar este e-mail poderá aceitar o convite e será vinculada à congregação.</p>
+        <p>Somente uma conta com o e-mail indicado e confirmado pode aceitar este convite.</p>
         {pending.some(invite=>invite.directory_leader_id===inviting.id) && !inviteLink &&
           <p>Gerar outro link invalida o convite anterior.</p>}
         {!inviteLink && <form key={inviting.id} onSubmit={issueInvite}>
@@ -149,7 +149,7 @@ export function CongregationDirectory({api,churchId,organizationId,onChanged}:{
         {inviteLink && <>
           <label>Link do convite<input readOnly value={inviteLink} onFocus={event=>event.currentTarget.select()} /></label>
           <button type="button" className="secondary" onClick={async ()=>{
-            try {await navigator.clipboard.writeText(inviteLink);setStatus('Link copiado. Envie ao líder convidado.');}
+            try {await navigator.clipboard.writeText(inviteLink);setStatus('Link copiado. Envie na conversa individual do líder no WhatsApp.');}
             catch {setStatus('Selecione o link para copiar e enviar.');}
           }}>Copiar link</button>
         </>}

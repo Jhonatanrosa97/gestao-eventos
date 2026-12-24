@@ -1,5 +1,8 @@
 import { PGlite } from '@electric-sql/pglite';
-import { readFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { createManifest, verifyManifest } from '../../scripts/backup-manifest.mjs';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 
@@ -755,10 +758,28 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
     ('${id(45)}','${id(20)}','${id(30)}','${id(1)}',100)`), {code: '23505'});
 
   await t.test('restaura inscrições, financeiro e permissões em uma segunda base fictícia', async t => {
+    const backup = await mkdtemp(join(tmpdir(),'evento-backup-fixture-'));
+    const target = await mkdtemp(join(tmpdir(),'evento-restore-fixture-'));
+    t.after(() => Promise.all([rm(backup,{recursive:true,force:true}),rm(target,{recursive:true,force:true})]));
     const archive = await db.dumpDataDir('gzip');
-    const restored = new PGlite({loadDataDir:archive});
+    const bucketPath = join('objects','payment-receipts');
+    const receipt = id(60)+'.png';
+    const bytes = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aO1sAAAAASUVORK5CYII=','base64');
+    await mkdir(join(backup,bucketPath),{recursive:true});
+    await writeFile(join(backup,'database.dump'),Buffer.from(await archive.arrayBuffer()));
+    await writeFile(join(backup,bucketPath,receipt),bytes);
+    assert.equal(await createManifest(backup),2);
+    await mkdir(join(target,bucketPath),{recursive:true});
+    for (const name of ['database.dump','manifest.json',join(bucketPath,receipt)]) {
+      await copyFile(join(backup,name),join(target,name));
+    }
+    assert.equal(await verifyManifest(target),2);
+    assert.deepEqual(await readFile(join(target,bucketPath,receipt)),bytes);
+    const restored = new PGlite({loadDataDir:new Blob([await readFile(join(target,'database.dump'))])});
     t.after(() => restored.close());
     for (const query of [
+      'select * from auth.users order by id',
+      'select * from public.profiles order by id',
       'select * from registrations order by id',
       'select * from payment_submissions order by id',
       'select * from registration_balances order by registration_id',
@@ -769,7 +790,18 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
       assert.ok(expected.length > 0, query);
       assert.deepEqual((await restored.query(query)).rows, expected, query);
     }
+    await writeFile(join(target,bucketPath,receipt),Buffer.alloc(bytes.length));
+    await assert.rejects(verifyManifest(target),/diverge do manifesto/);
+    await copyFile(join(backup,bucketPath,receipt),join(target,bucketPath,receipt));
+    assert.equal(await verifyManifest(target),2);
     await restored.exec('set role authenticated');
+    for (const [leader, visible] of [[1, true], [4, false]]) {
+      await restored.query("select set_config('request.jwt.claim.sub', $1, false)", [id(leader)]);
+      const {rows} = await restored.query(
+        "select name from storage.objects where bucket_id='payment-receipts' and name=$1", [receipt],
+      );
+      assert.deepEqual(rows,visible ? [{name:receipt}] : []);
+    }
     for (const [leader, participants] of [[3, [80]], [206, [208, 209]]]) {
       await restored.query("select set_config('request.jwt.claim.sub', $1, false)", [id(leader)]);
       const {rows} = await restored.query(
@@ -777,5 +809,348 @@ test('RLS protege leituras e limita cadastros aos administradores da organizaç�
       );
       assert.deepEqual(rows.map(row => row.participant_id), participants.map(id));
     }
+  });
+
+  await t.test('líder cadastra e cobra um liderado sem conta, com visibilidade restrita', async () => {
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL('../migrations/20261207180000_leader_managed_registration.sql', import.meta.url), 'utf8'));
+    await db.query("update public.events set participant_portal_key='alta-frequencia-2027' where id=$1",[id(201)]);
+    const form = () => db.query(
+      "select public.register_managed_participant($1,$2,'Liderado fictício',16,'(48) 99999-0123','Contato fictício','(48) 99999-0456','responsavel') as id",
+      [id(240),preparedGroup],
+    );
+    const leaderContact = () => db.query("select public.save_my_leader_contact('(48) 99999-7890','Turvo','SC')");
+    await as(80);
+    await assert.rejects(leaderContact(),{code:'42501'});
+    await assert.rejects(form(),{code:'42501'});
+    await as(206);
+    await leaderContact();
+    assert.deepEqual((await db.query('select * from public.read_my_leader_contact()')).rows,[
+      {phone:'48999997890',city:'Turvo',state_code:'SC'},
+    ]);
+    assert.deepEqual((await form()).rows,[{id:id(240)}]);
+    assert.deepEqual((await form()).rows,[{id:id(240)}]);
+    assert.deepEqual((await db.query('select price_cents,balance_cents from registration_balances where registration_id=$1',[id(240)])).rows,
+      [{price_cents:26000,balance_cents:26000}]);
+    await db.query("select public.record_manual_payment($1,$2,10000,(now() at time zone 'America/Sao_Paulo')::date,'pix',null,true)",[id(241),id(240)]);
+    assert.deepEqual((await db.query('select confirmed_cents,balance_cents from registration_balances where registration_id=$1',[id(240)])).rows,
+      [{confirmed_cents:10000,balance_cents:16000}]);
+    await as(3);
+    assert.deepEqual((await db.query('select * from public.read_my_leader_contact()')).rows,[]);
+    assert.deepEqual((await db.query('select id from registrations where id=$1',[id(240)])).rows,[]);
+    assert.deepEqual((await db.query('select * from public.read_registration_retreat_contacts($1)',[id(240)])).rows,[]);
+    await assert.rejects(form(),{code:'23505'});
+    await db.exec('reset role');
+    assert.deepEqual((await db.query('select auth_user_id from profiles where id=$1',[id(240)])).rows,[{auth_user_id:null}]);
+    await assert.rejects(db.query('insert into public.registrations(id,event_id,group_id,participant_id,price_cents) values ($1,$2,$3,$4,25000)',
+      [id(242),id(201),preparedGroup,id(1)]),{code:'42501'});
+  });
+
+  await t.test('primeiro acesso vincula o convite a um e-mail somente após confirmação', async () => {
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL('../migrations/20261207190000_leader_first_access.sql', import.meta.url), 'utf8'));
+    await db.exec(`
+      insert into public.congregation_leaders(id,church_id,organization_id,full_name)
+        values ('${id(251)}','${id(91)}','${id(90)}','Líder de primeiro acesso fictício');
+      insert into auth.users(id,email,email_confirmed_at) values
+        ('${id(252)}','primeiro-lider@example.com',null),
+        ('${id(253)}','outro-lider@example.com',now());
+    `);
+    const issue = () => db.query('select public.create_leader_first_access($1) as token',[id(251)]);
+    await as(3);
+    await assert.rejects(issue(),{code:'42501'});
+    await as(5);
+    const previous = (await issue()).rows[0].token;
+    const token = (await issue()).rows[0].token;
+    const open = key=>db.query('select public.is_leader_first_access($1) as open',[key]);
+    const claim = ()=>db.query('select public.accept_leader_first_access($1) as role',[token]);
+    await db.exec('reset role; set role anon');
+    assert.deepEqual((await open(previous)).rows,[{open:false}]);
+    assert.deepEqual((await open(token)).rows,[{open:true}]);
+    assert.deepEqual((await db.query('select * from public.read_leader_first_access($1)',[previous])).rows,[]);
+    assert.deepEqual((await db.query('select leader_name from public.read_leader_first_access($1)',[token])).rows,
+      [{leader_name:'Líder de primeiro acesso fictício'}]);
+    await assert.rejects(claim(),{code:'42501'});
+    await as(252);
+    await assert.rejects(claim(),{code:'42501'});
+    await db.exec('reset role');
+    await db.query('update auth.users set email_confirmed_at=now() where id=$1',[id(252)]);
+    await as(252);
+    assert.deepEqual((await claim()).rows,[{role:'leader'}]);
+    assert.deepEqual((await claim()).rows,[{role:'leader'}]);
+    await as(253);
+    assert.deepEqual((await open(token)).rows,[{open:false}]);
+    await assert.rejects(claim(),{code:'22023'});
+    await db.exec('reset role');
+    assert.deepEqual((await db.query('select user_id from congregation_leaders where id=$1',[id(251)])).rows,
+      [{user_id:id(252)}]);
+  });
+
+  await t.test('primeiro acesso reservado libera admin e líder com a mesma conta fictícia', async () => {
+    await db.exec('reset role');
+    await db.exec(`
+      insert into public.organizations(id,name) values ('${id(261)}','IEQ fictícia do primeiro acesso');
+      insert into public.churches(id,organization_id,name) values ('${id(262)}','${id(261)}','Maracajá 1 fictícia');
+      insert into public.congregation_leaders(id,church_id,organization_id,full_name)
+        values ('${id(263)}','${id(262)}','${id(261)}','Administrador de teste');
+      insert into auth.users(id,email,email_confirmed_at) values ('${id(264)}','admin-piloto@example.com',null);
+      insert into app_private.initial_administrator_claims(organization_id,directory_leader_id,email)
+        values ('${id(261)}','${id(263)}','admin-piloto@example.com');
+    `);
+    const issue = () => db.query('select app_private.issue_reserved_admin_first_access($1) as token',[id(263)]);
+    await as(253);
+    await assert.rejects(issue(),{code:'42501'});
+    await db.exec('reset role');
+    const token = (await issue()).rows[0].token;
+    const accept = () => db.query('select public.accept_leader_first_access($1) as role',[token]);
+    await as(253);
+    await assert.rejects(accept(),{code:'42501'});
+    await as(264);
+    await assert.rejects(accept(),{code:'42501'});
+    await db.exec('reset role');
+    await db.query('update auth.users set email_confirmed_at=now() where id=$1',[id(264)]);
+    await as(264);
+    assert.deepEqual((await accept()).rows,[{role:'leader'}]);
+    assert.deepEqual((await accept()).rows,[{role:'leader'}]);
+    assert.deepEqual((await db.query('select user_id from public.organization_admins where organization_id=$1',[id(261)])).rows,[{user_id:id(264)}]);
+    assert.deepEqual((await db.query('select user_id from public.congregation_leaders where id=$1',[id(263)])).rows,[{user_id:id(264)}]);
+  });
+
+  await t.test('solicitações públicas não concedem acesso até aprovação e revogação remove o grupo', async () => {
+    await db.exec('reset role');
+    const existingTables = ['auth.users','public.profiles','public.churches','public.congregation_leaders',
+      'public.group_leaders','public.event_groups','public.registrations','public.payment_submissions',
+      'public.registration_balances','storage.objects','app_private.event_leader_roster'];
+    const snapshot = () => Promise.all(existingTables.map(async table => (
+      await db.query(`select to_jsonb(row_data) as row from ${table} row_data order by to_jsonb(row_data)::text`)
+    ).rows));
+    const before = await snapshot();
+    await db.exec(await readFile(new URL('../migrations/20261210140000_leader_access_requests.sql', import.meta.url),'utf8'));
+    assert.deepEqual(await snapshot(),before,'A migration preserva integralmente os registros existentes');
+
+    await db.exec(`
+      insert into auth.users(id,email,email_confirmed_at) values
+        ('${id(271)}','solicitante-a@example.com',null),
+        ('${id(272)}','solicitante-b@example.com',now()),
+        ('${id(273)}','solicitante-c@example.com',now());
+      insert into public.churches(id,organization_id,name) values ('${id(274)}','${id(90)}','Outra congregação fictícia');
+      insert into public.congregation_leaders(id,church_id,organization_id,full_name)
+        values ('${id(275)}','${id(274)}','${id(90)}','Responsável ainda sem conta');
+      insert into app_private.event_leader_roster(event_id,directory_leader_id) values ('${id(201)}','${id(275)}');
+      insert into public.event_groups(id,event_id,name,church_id)
+        values ('${id(276)}','${id(201)}','Grupo diferente','${id(274)}');
+    `);
+    const submit=(church=id(91))=>db.query(
+      "select public.submit_leader_access_request($1,'Nome completo','Nome de exibição','(48) 99999-0123','Teste')",[church],
+    );
+    const review=(user,action,church=null,leader=null)=>db.query(
+      'select public.decide_leader_access_request($1,$2,$3,$4)',[id(user),action,church,leader],
+    );
+    const state=async()=> (await db.query('select status from public.read_my_leader_access_request()')).rows[0]?.status;
+    await db.exec('set role anon');
+    assert.deepEqual((await db.query('select id from public.list_leader_access_churches()')).rows.map(row=>row.id).sort(),
+      [id(91),id(274)]);
+    await assert.rejects(submit(),{code:'42501'});
+    await as(271);
+    await assert.rejects(submit(),{code:'42501'});
+    await db.exec('reset role');
+    await db.query('update auth.users set email_confirmed_at=now() where id=$1',[id(271)]);
+    await as(271);
+    await submit(id(274));
+    await submit();
+    assert.equal(await state(),'pending');
+    assert.deepEqual((await db.query('select user_id from public.read_leader_access_requests()')).rows,[]);
+    assert.deepEqual((await db.query('select * from registrations')).rows,[]);
+    assert.deepEqual((await db.query('select * from payment_submissions')).rows,[]);
+    assert.deepEqual((await db.query('select * from registration_balances')).rows,[]);
+    assert.deepEqual((await db.query("select name from storage.objects where bucket_id='payment-receipts'")).rows,[]);
+    await assert.rejects(review(271,'approved',id(91)),{code:'42501'});
+    await assert.rejects(db.query("update app_private.leader_access_requests set status='approved'"),{code:'42501'});
+    await assert.rejects(db.query("select public.save_my_leader_name('Nome indevido')"),{code:'42501'});
+    await as(272);
+    await submit();
+    await as(273);
+    await submit(id(274));
+    await as(5);
+    assert.equal((await db.query("select count(*)::int as n from public.read_leader_access_requests() where status='pending'")).rows[0].n,3);
+    await assert.rejects(review(271,'approved',id(91),id(275)),{code:'22023'});
+    await review(271,'approved',id(91));
+    await review(272,'rejected');
+    await review(273,'approved',id(274),id(275));
+    await as(271);
+    assert.equal(await state(),'approved');
+    assert.deepEqual((await db.query('select * from public.organization_admins')).rows,[]);
+    assert.deepEqual((await db.query('select * from public.read_leader_access_requests()')).rows,[]);
+    await assert.rejects(review(273,'approved',id(274)),{code:'42501'});
+    assert.deepEqual((await db.query('select group_id from public.group_leaders')).rows,[{group_id:preparedGroup}]);
+    const peers=(await db.query('select * from public.read_my_event_leaders($1)',[id(201)])).rows;
+    assert.ok(peers.length>=2 && peers.every(row=>row.group_id===preparedGroup));
+    await db.query("select public.save_my_leader_name('Apelido atualizado')");
+    assert.ok((await db.query('select display_name from profiles where id=$1',[id(271)])).rows
+      .some(row=>row.display_name==='Apelido atualizado'));
+    await as(272);
+    assert.equal(await state(),'rejected');
+    assert.deepEqual((await db.query('select group_id from group_leaders')).rows,[]);
+    await as(273);
+    assert.deepEqual((await db.query('select group_id from group_leaders')).rows,[{group_id:id(276)}]);
+    await as(5);
+    await review(271,'revoked');
+    const [record]=(await db.query('select history from public.read_leader_access_requests() where user_id=$1',[id(271)])).rows;
+    assert.deepEqual(record.history.map(row=>row.action),['approved','revoked']);
+    await as(271);
+    assert.equal(await state(),'revoked');
+    assert.deepEqual((await db.query('select group_id from group_leaders')).rows,[]);
+    assert.deepEqual((await db.query('select * from public.read_my_event_leaders($1)',[id(201)])).rows,[]);
+  });
+  await t.test('somente admin configura lotes sem sobreposição, com auditoria e horário de Brasília', async () => {
+    await db.exec('reset role');
+    const schedule = await readFile(new URL('../migrations/20261210150000_financial_lot_schedule.sql', import.meta.url), 'utf8');
+    await db.exec(schedule);
+    const event = id(201);
+    const save = (start, end, minimum = 5000, lot = null) => db.query(
+      'select public.save_financial_lot($1,$2,$3,$4,$5,$6,$7,$8,$9) as id',
+      [event,lot,'Lote fictício',start,end,25000,10000,minimum,null],
+    );
+    const list = () => db.query('select * from public.read_financial_lot_schedule($1)', [event]);
+    await as(271);
+    await assert.rejects(save('2020-01-01T00:00','2090-01-01T00:00'), {code:'42501'});
+    assert.deepEqual((await list()).rows, []);
+    await as(5);
+    const first = (await save('2020-01-01T00:00','2090-01-01T00:00')).rows[0].id;
+    await save('2090-01-01T00:00','2090-02-01T00:00');
+    await assert.rejects(save('2089-12-31T23:59:59','2090-01-01T00:00:01'), {code:'23P01'});
+    await assert.rejects(save('2090-02-01T00:00','2090-03-01T00:00',11000), {code:'23514'});
+    await save('2020-01-01T00:00','2090-01-01T00:00',6000,first);
+    const [current, next] = (await list()).rows;
+    assert.equal(new Date(current.starts_at).toISOString(), '2020-01-01T03:00:00.000Z');
+    assert.equal(current.status, 'vigente');
+    assert.equal(next.status, 'programado');
+    assert.equal(current.history[0].previous.minimum_deposit_cents, 5000);
+    assert.equal(current.history[0].current.minimum_deposit_cents, 6000);
+  });
+  await t.test('confere parcelas atomicamente, garante lote e contabiliza repasse uma vez', async () => {
+    await db.exec('reset role');
+    for (const file of ['20261210160000_financial_operations.sql','20261210170000_financial_price_guarantees.sql','20261210171000_financial_guarantee_audit_trigger.sql','20261210172000_financial_guarantee_panel.sql']) {
+      await db.exec(await readFile(new URL('../migrations/'+file, import.meta.url),'utf8'));
+    }
+    const group=id(276);
+    const person=id(280);
+    const second=id(281);
+    const save=(n,kind,destination,amount,distribution,groupId=group)=>db.query(
+      'select public.create_financial_operation($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)',
+      [id(n),groupId,kind,destination,amount,'cash','2024-01-01T00:00','Responsável fictício',null,null,
+        JSON.stringify(distribution.map(([registration_id,amount_cents])=>({registration_id,amount_cents})))],
+    );
+    const send=n=>db.query('select public.submit_financial_operation($1)',[id(n)]);
+    const review=(n,decision,date='2024-01-01T00:00')=>db.query(
+      'select public.review_financial_operation($1,$2,$3,$4)',[id(n),decision,date,'Conferência fictícia'],
+    );
+    const lot=async()=> (await db.query('select * from public.read_registration_lot($1)',[person])).rows[0];
+    const balance=async()=> (await db.query('select confirmed_cents::int,balance_cents::int from public.registration_balances where registration_id=$1',[person])).rows[0];
+    await as(273);
+    for (const [key,name] of [[person,'Fictício A'],[second,'Fictício B']]) {
+      await db.query('select public.register_managed_participant($1,$2,$3,22,$4,$5,$6,$7)',
+        [key,group,name,'48999990000','Contato fictício','48999990001','outro']);
+    }
+    assert.equal((await lot()).status,'provisional');
+    await assert.rejects(save(282,'payment','organization',1000,[[person,1000]],preparedGroup),{code:'42501'});
+    await save(282,'payment','congregation',5000,[[person,1000]]);
+    await assert.rejects(send(282),{code:'22023'});
+    await save(283,'payment','congregation',7000,[[person,4000],[second,3000]]);
+    await send(283);
+    await assert.rejects(review(283,'confirmed'),{code:'42501'});
+    await assert.rejects(db.query('select public.record_manual_payment($1,$2,1000,current_date,$3,null,true)',
+      [id(290),person,'cash']),{code:'42501'});
+
+    await as(5);
+    await review(283,'confirmed');
+    await review(283,'confirmed');
+    assert.equal((await balance()).confirmed_cents,4000);
+    assert.equal((await lot()).status,'provisional');
+    await as(273);
+    await save(284,'payment','organization',2000,[[person,2000]]);
+    await send(284);
+    await save(285,'remittance','organization',5000,[]);
+    await send(285);
+    await save(286,'remittance','organization',3000,[]);
+    await send(286);
+    await as(5);
+    await review(284,'confirmed','2025-01-01T00:00');
+    assert.equal((await lot()).status,'guaranteed');
+    assert.deepEqual(await balance(),{confirmed_cents:6000,balance_cents:19000});
+    await review(285,'confirmed');
+    await assert.rejects(review(286,'confirmed'),{code:'22023'});
+    assert.deepEqual(await balance(),{confirmed_cents:6000,balance_cents:19000});
+    await review(284,'reversed');
+    assert.equal((await lot()).status,'review');
+    assert.deepEqual(await balance(),{confirmed_cents:4000,balance_cents:21000});
+    const panel = () => db.query('select * from public.read_guarantee_panel($1)',[id(201)]);
+    assert.equal((await panel()).rows.find(row=>row.registration_id===person).status,'review');
+    await assert.rejects(db.query('select public.decide_price_guarantee($1,true,$2)',[person,' ']),{code:'22023'});
+    await as(273);
+    assert.deepEqual((await panel()).rows,[]);
+    await assert.rejects(db.query('select public.decide_price_guarantee($1,true,$2)',[person,'Tentativa de revisão']),{code:'42501'});
+    await as(5);
+    await db.query('select public.decide_price_guarantee($1,false,$2)',[person,'Conferência de estorno fictício']);
+    const revoked = (await panel()).rows.find(row=>row.registration_id===person);
+    assert.equal(revoked.status,'provisional');
+    assert.equal(revoked.history[0].action,'cancelled');
+    const lotId=(await db.query('select id from public.read_financial_lot_schedule($1) where status=$2',[id(201),'vigente'])).rows[0].id;
+    await assert.rejects(db.query('select public.grant_price_exception($1,$2,$3,$4)',[second,lotId,3000,' ']),{code:'22023'});
+    await db.query('select public.grant_price_exception($1,$2,$3,$4)',[second,lotId,3000,'Exceção fictícia auditada']);
+    const exception = (await panel()).rows.find(row=>row.registration_id===second);
+    assert.equal(exception.status,'guaranteed');
+    assert.equal(exception.history[0].action,'exception');
+    await review(283,'reversed').then(
+      ()=>assert.fail('Estorno em custódia e já repassado deve falhar'),
+      error=>assert.equal(error.code,'22023'),
+    );
+
+    await as(271);
+    assert.deepEqual((await db.query('select * from public.read_financial_operations()')).rows,[]);
+  });
+  await t.test('Pix sem comprovante recebe anexo no mesmo lançamento e só a confirmação reduz o saldo', async () => {
+    await db.exec('reset role');
+    await db.exec(await readFile(new URL('../migrations/20261210173000_deferred_pix_receipts.sql', import.meta.url),'utf8'));
+    const payment=id(295);
+    const path=payment+'.png';
+    const attach=(extension='png')=>db.query('select public.prepare_pix_receipt($1,$2) as path',[payment,extension]);
+    const approve=()=>db.query("select public.review_direct_pix($1,'confirmed','2026-12-01T12:00','Conferência fictícia','organization')",[payment]);
+    const summary=async()=> Object.values((await db.query(
+      'select confirmed_cents,pending_cents,balance_cents from registration_balances where registration_id=$1',[id(40)],
+    )).rows[0]).map(Number);
+    const receipt=()=>db.query("select name from storage.objects where bucket_id='payment-receipts' and name=$1",[path]);
+    await as(1);
+    const before=await summary();
+    assert.equal(await prepare(295,1000),'awaiting_receipt');
+    assert.equal(await prepare(295,1000),'awaiting_receipt');
+    assert.deepEqual(await summary(),before);
+    await as(5);
+    await assert.rejects(approve(),{code:'22023'});
+    await assert.rejects(attach(),{code:'42501'});
+    await as(1);
+    assert.equal((await attach()).rows[0].path,path);
+    assert.equal((await attach()).rows[0].path,path);
+    await assert.rejects(attach('pdf'),{code:'22023'});
+    await assert.rejects(finish(295),{code:'22023'});
+    await db.query("insert into storage.objects values ('payment-receipts',$1)",[path]);
+    await as(5);
+    assert.deepEqual((await receipt()).rows,[]);
+    await assert.rejects(approve(),{code:'22023'});
+    await as(1);
+    await finish(295);
+    await finish(295);
+    assert.deepEqual(await summary(),[before[0],before[1]+1000,before[2]]);
+    await as(4);
+    assert.deepEqual((await receipt()).rows,[]);
+    await as(5);
+    assert.deepEqual((await receipt()).rows,[{name:path}]);
+    await approve();
+    await approve();
+    await as(1);
+    assert.deepEqual(await summary(),[before[0]+1000,before[1],before[2]-1000]);
+    await db.exec('reset role');
+    assert.deepEqual((await db.query('select action from app_private.payment_audit where submission_id=$1 order by recorded_at',[payment])).rows,
+      ['awaiting_receipt','receipt_attached','confirmed'].map(action=>({action})));
   });
 });

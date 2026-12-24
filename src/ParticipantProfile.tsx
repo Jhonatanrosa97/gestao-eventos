@@ -1,3 +1,4 @@
+import type { EventStatus } from './eventStatus';
 import { useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { currency } from './money';
@@ -5,7 +6,7 @@ import { contactRelationships, type RetreatContactData } from './RetreatContacts
 
 export type EventPortal = {
   event_id:string;
-  event_status:'draft'|'open';
+  event_status:EventStatus;
   declared_age:number|null;
   participant_form:boolean;
   leader_name:string|null;
@@ -25,7 +26,7 @@ export function ParticipantProfile({api,eventKey,portal,name,enrolled,onSaved}: 
   const [contacts,setContacts] = useState<RetreatContactData|null>(null);
   const [contactState,setContactState] = useState<'loading'|'ready'|'error'>('loading');
   const [contactRevision,setContactRevision] = useState(0);
-  const canEnroll = portal.event_status==='open' && !enrolled;
+  const canEnroll = portal.event_status==='open' && portal.signup_price_cents!==null && !enrolled;
   const churches = Array.from(new Map(leaders?.map(item=>[item.church_id,item.church_name])).entries());
   const choosingLeader = canEnroll && churches.length>0;
 
@@ -99,7 +100,7 @@ export function ParticipantProfile({api,eventKey,portal,name,enrolled,onSaved}: 
 
   return <div className="participant-profile">
     <h2>Meu cadastro do retiro</h2>
-    {portal.event_status==='draft' && <p className="registration-note"><strong>Inscrições fechadas.</strong> Você já pode completar seus dados. A escolha da congregação e do líder ficará disponível quando as inscrições abrirem.</p>}
+    {!canEnroll && !enrolled && <p className="registration-note"><strong>Inscrições fechadas.</strong> Você já pode completar seus dados. A escolha da congregação e do líder ficará disponível quando as inscrições abrirem.</p>}
     {canEnroll && leaders?.length===0 && <p>Nenhuma congregação com líder disponível. Aguarde a organização do retiro.</p>}
     {canEnroll && !leaders && !error && <p role="status">Carregando congregações…</p>}
     {portal.leader_name && <p>Seu líder neste evento <strong>{portal.leader_name}</strong></p>}

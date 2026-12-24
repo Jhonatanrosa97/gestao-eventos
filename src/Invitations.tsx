@@ -1,23 +1,40 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import type { Session, SupabaseClient } from '@supabase/supabase-js';
 import { currency, parsePrice } from './money';
-import { RegistrationContacts } from './RetreatContacts';
+import { useEventOperations } from './eventOperations';
+import { ManagedParticipantFields, RegistrationContacts, participantFields } from './RetreatContacts';
 
 const tokenKey = 'evento-em-dia.invitation';
 type Organization = {id: string; name: string};
 type Group = {
   id: string; name: string;
-  event: {name: string; organization_id: string; default_price_cents: number; participant_portal_key:string|null} | null;
+  event: {id:string;status:string;name: string; organization_id: string; default_price_cents: number; participant_portal_key:string|null} | null;
 };
-type Registration = {id: string; participant_id:string; price_cents: number; profile: {display_name: string} | null; declaredAge?:number};
+type Registration = {id: string; participant_id:string; price_cents: number; profile: {display_name: string;managed_participant?:boolean} | null; declaredAge?:number};
 
 export function currentInvitation() {
   const fragment = new URLSearchParams(location.hash.slice(1)).get('convite');
   if (fragment && /^[a-f0-9]{64}$/.test(fragment)) {
-    sessionStorage.setItem(tokenKey, fragment);
+    try {
+      sessionStorage.setItem(tokenKey, fragment);
+      history.replaceState(null, '', location.pathname + location.search);
+    } catch {
+      // O convite aberto ainda funciona quando o navegador restringe o armazenamento.
+    }
+    return fragment;
+  }
+  try {
+    return sessionStorage.getItem(tokenKey);
+  } catch {
+    return null;
+  }
+}
+
+export function clearCurrentInvitation() {
+  try { sessionStorage.removeItem(tokenKey); } catch { /* Pode estar indisponível no navegador. */ }
+  if (new URLSearchParams(location.hash.slice(1)).has('convite')) {
     history.replaceState(null, '', location.pathname + location.search);
   }
-  return sessionStorage.getItem(tokenKey);
 }
 
 export function InvitationAcceptance({api, token, session, onExit}: {
@@ -28,7 +45,7 @@ export function InvitationAcceptance({api, token, session, onExit}: {
   const [message, setMessage] = useState('');
 
   function exit(accepted: boolean) {
-    sessionStorage.removeItem(tokenKey);
+    clearCurrentInvitation();
     onExit(accepted);
   }
 
@@ -107,13 +124,11 @@ export function InvitationAcceptance({api, token, session, onExit}: {
   </div>;
 }
 
-export function Invitations({api, userId, organizations, leaderGroupIds, catalogRevision, onPriceChanged}: {
-  api: SupabaseClient; userId:string; organizations: Organization[]; leaderGroupIds: string[]; catalogRevision: number; onPriceChanged:()=>void;
+export function Invitations({api, userId, organizations, leaderGroupIds, catalogRevision, onPriceChanged, paused}: {
+  api: SupabaseClient; userId:string; organizations: Organization[]; leaderGroupIds: string[]; catalogRevision: number; onPriceChanged:()=>void; paused:boolean;
 }) {
   const [groups, setGroups] = useState<Group[]>([]);
   const [groupId, setGroupId] = useState('');
-  const [price, setPrice] = useState('');
-  const [customPrice,setCustomPrice] = useState(false);
   const [kind, setKind] = useState<'participant' | 'leader'>('participant');
   const [registrations, setRegistrations] = useState<Registration[] | null>(null);
   const [editingPrice, setEditingPrice] = useState<string | null>(null);
@@ -122,6 +137,12 @@ export function Invitations({api, userId, organizations, leaderGroupIds, catalog
   const [loadError, setLoadError] = useState('');
   const [link, setLink] = useState('');
   const [revision, setRevision] = useState(0);
+  const registrationAttempt = useRef<{id:string;fields:string}|null>(null);
+  const selectedEvent = groups.find(group=>group.id===groupId)?.event;
+  const mayRegister = leaderGroupIds.includes(groupId);
+  const operations=useEventOperations(api,selectedEvent?.id,catalogRevision);
+  const mayEdit=Boolean(operations.status?.participant_writes && selectedEvent?.status!=='closed');
+  const canEditParticipants = Boolean(selectedEvent && selectedEvent.status!=='closed' && !paused);
   const orgIds = organizations.map(org=>org.id).join(',');
   const assignedIds = leaderGroupIds.join(',');
 
@@ -133,7 +154,7 @@ export function Invitations({api, userId, organizations, leaderGroupIds, catalog
       setLoadError('');
       try {
         const {data, error} = await api.from('event_groups')
-          .select('id,name,event:events(name,organization_id,default_price_cents,participant_portal_key)').order('name').returns<Group[]>();
+          .select('id,name,event:events(id,name,organization_id,status)').order('name').returns<Group[]>();
         if (error) throw error;
         if (current) setGroups(data.filter(group => group.event &&
           (organizationIds.includes(group.event.organization_id) || assigned.includes(group.id))));
@@ -151,7 +172,7 @@ export function Invitations({api, userId, organizations, leaderGroupIds, catalog
     async function loadRegistrations() {
       try {
         const [registrations,ages] = await Promise.all([
-          api.from('registrations').select('id,participant_id,price_cents,profile:profiles!registrations_participant_id_fkey(display_name)')
+          api.from('registrations').select('id,participant_id,price_cents,profile:profiles!registrations_participant_id_fkey(display_name,managed_participant)')
             .eq('group_id',groupId).returns<Registration[]>(),
           api.rpc('read_group_participant_ages',{p_group:groupId}),
         ]);
@@ -166,36 +187,50 @@ export function Invitations({api, userId, organizations, leaderGroupIds, catalog
     return () => { current = false; };
   }, [api, groupId, revision]);
 
+  async function registerParticipant(form:HTMLFormElement, fields:FormData) {
+    const args = {p_group_id:groupId,...participantFields(fields)};
+    const fingerprint = JSON.stringify(args);
+    if (registrationAttempt.current?.fields !== fingerprint) {
+      registrationAttempt.current = {id:crypto.randomUUID(),fields:fingerprint};
+    }
+    setBusy(true);
+    setStatus('');
+    setLink('');
+    try {
+      const {error} = await api.rpc('register_managed_participant',{p_id:registrationAttempt.current.id,...args});
+      if (error) throw error;
+      registrationAttempt.current = null;
+      form.reset();
+      setRevision(value=>value+1);
+      onPriceChanged();
+      setStatus('Participante cadastrado. Confira os dados na lista do grupo.');
+    } catch (error) {
+      setStatus(error && typeof error==='object' && 'code' in error && error.code==='PT503'
+        ? 'A pausa financeira ainda bloqueia a gravação de participantes.'
+        : 'Não foi possível cadastrar. Confira os dados, o grupo e o valor da inscrição. Para repetir, mantenha os mesmos dados.');
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function issue(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
     const fields = new FormData(event.currentTarget);
-    const group = groups.find(item => item.id === groupId);
-    const cents = kind === 'participant' && customPrice ? parsePrice(price) : null;
-    if (kind === 'participant' && (!group?.event || (customPrice && cents===null))) {
-      setStatus('Selecione o grupo e informe um valor individual válido.');
+    if (kind==='participant') {
+      if (mayRegister && mayEdit && operations.status?.current_lot_ready) await registerParticipant(event.currentTarget,fields);
       return;
     }
     setBusy(true);
     setLink('');
     setStatus('');
     try {
-      const recipient = {
-        p_email:String(fields.get('email')),
-        p_name:String(fields.get('name')),
-        p_organization_id:kind === 'leader' ? fields.get('organization') : group?.event?.organization_id,
-      };
-      const {data,error} = kind === 'participant' && !customPrice
-        ? await api.rpc('create_standard_price_invitation',{...recipient,p_group_id:groupId})
-        : await api.rpc('create_invitation',{...recipient,
-        p_group_id:kind === 'leader' ? null : groupId,
-        p_price_cents:cents,
+      const {data,error}=await api.rpc('create_invitation',{
+        p_email:String(fields.get('email')),p_name:String(fields.get('name')),
+        p_organization_id:fields.get('organization'),p_group_id:null,p_price_cents:null,
       });
       if (error) throw error;
       const invite = new URL(location.pathname,location.origin);
-      if (kind === 'participant' && group?.event?.participant_portal_key) {
-        invite.searchParams.set('evento',group.event.participant_portal_key);
-      }
       invite.hash = new URLSearchParams({convite:data}).toString();
       setLink(invite.href);
       setStatus('Convite criado. O link vale por 7 dias.');
@@ -208,7 +243,7 @@ export function Invitations({api, userId, organizations, leaderGroupIds, catalog
 
   async function adjustPrice(event:FormEvent<HTMLFormElement>, id:string) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || !canEditParticipants) return;
     const fields=new FormData(event.currentTarget);
     const cents=parsePrice(String(fields.get('adjustedPrice') ?? ''));
     const reason=String(fields.get('reason') ?? '').trim();
@@ -236,33 +271,35 @@ export function Invitations({api, userId, organizations, leaderGroupIds, catalog
   }
 
   return <div className="catalog">
-    <h2>Convites e inscrições</h2>
+    <h2>{organizations.length ? 'Convites e inscrições' : 'Participantes do grupo'}</h2>
     {loadError && <p role="alert">{loadError}</p>}
     {organizations.length > 0 && <label>Tipo de convite<select value={kind} disabled={busy} onChange={event=>{
       setKind(event.target.value === 'leader' ? 'leader' : 'participant'); setLink(''); setStatus(''); setEditingPrice(null);
     }}><option value="participant">Participante</option><option value="leader">Líder</option></select></label>}
     <form key={kind} onSubmit={issue}>
-      {kind === 'leader' ? <label>Organização<select name="organization" required>
-        {organizations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}
-      </select></label> : <>
+      {kind==='leader' ? <>
+        <label>Organização<select name="organization" required>
+          {organizations.map(org=><option key={org.id} value={org.id}>{org.name}</option>)}
+        </select></label>
+        <label>Nome completo<input name="name" minLength={2} maxLength={120} required /></label>
+        <label>E-mail<input name="email" type="email" maxLength={254} required /></label>
+        <button disabled={busy}>Gerar convite</button>
+      </> : <>
         <label>Grupo e evento<select name="group" required value={groupId} onChange={event=>{
-          const selected = groups.find(item=>item.id===event.target.value);
           setGroupId(event.target.value);
           setRegistrations(null);
           setEditingPrice(null);
-          setPrice(selected?.event ? (selected.event.default_price_cents/100).toFixed(2).replace('.',',') : '');
         }}><option value="" disabled>Selecione um grupo</option>
           {groups.map(group=><option key={group.id} value={group.id}>{group.name} · {group.event?.name}</option>)}
         </select></label>
-        <label className="check-option"><input type="checkbox" checked={customPrice}
-          onChange={event=>setCustomPrice(event.target.checked)} /> Definir valor individual</label>
-        {customPrice ? <label>Valor individual da inscrição (R$)<input name="price" inputMode="decimal" value={price}
-          onChange={event=>setPrice(event.target.value)} required /></label> :
-          <p className="auth-hint">A inscrição usará o valor vigente quando a pessoa aceitar o convite.</p>}
+        {selectedEvent?.status==='closed' ? <p>Evento encerrado. As inscrições anteriores ficam disponíveis para consulta.</p>
+          : operations.loading ? <p role="status">Verificando a disponibilidade do cadastro…</p>
+          : operations.failed ? <p role="alert">Não foi possível consultar a disponibilidade do cadastro.</p>
+          : selectedEvent && !mayEdit ? <p role="status">O cadastro interno está suspenso. Os dados existentes ficam disponíveis para consulta.</p>
+          : selectedEvent && !operations.status?.current_lot_ready ? <p role="status">O cadastro aguarda um lote vigente no calendário aprovado.</p>
+          : selectedEvent && !mayRegister ? <p>Um líder vinculado ao grupo pode cadastrar participantes.</p>
+          : selectedEvent && <><ManagedParticipantFields /><button disabled={busy}>Cadastrar participante</button></>}
       </>}
-      <label>Nome<input name="name" maxLength={120} required /></label>
-      <label>E-mail<input name="email" type="email" maxLength={254} required /></label>
-      <button disabled={busy || (kind === 'participant' && !groups.length)}>Gerar convite</button>
     </form>
     {kind === 'participant' && groups.length === 0 && <p>Associe uma igreja a um evento para ter um grupo disponível.</p>}
     <p role="status">{status}</p>
@@ -279,13 +316,17 @@ export function Invitations({api, userId, organizations, leaderGroupIds, catalog
       {registrations?.length ? <ul>{registrations.map(row => <li key={row.id}>
         <strong>{row.profile?.display_name ?? 'Participante'} · {currency.format(row.price_cents/100)}</strong>
         {row.declaredAge!==undefined && <span> · {row.declaredAge} {row.declaredAge===1 ? 'ano' : 'anos'}</span>}
-        <RegistrationContacts api={api} registrationId={row.id} />
-        {row.participant_id!==userId && editingPrice!==row.id && <div className="payment-actions">
+        <RegistrationContacts api={api} registrationId={row.id} editor={
+          mayEdit && row.profile?.managed_participant && row.declaredAge!==undefined
+            ? {name:row.profile.display_name,age:row.declaredAge,onSaved:()=>{setRevision(value=>value+1);onPriceChanged();}}
+            : undefined
+        } />
+        {canEditParticipants && row.participant_id!==userId && editingPrice!==row.id && <div className="payment-actions">
           <button className="secondary" disabled={busy} onClick={()=>{setEditingPrice(row.id);setStatus('');}}>
             Alterar valor individual
           </button>
         </div>}
-        {editingPrice===row.id && <form className="price-adjustment" onSubmit={event=>void adjustPrice(event,row.id)}>
+        {canEditParticipants && editingPrice===row.id && <form className="price-adjustment" onSubmit={event=>void adjustPrice(event,row.id)}>
           <label>Novo valor da inscrição (R$)<input name="adjustedPrice" inputMode="decimal"
             defaultValue={(row.price_cents/100).toFixed(2).replace('.',',')} required /></label>
           <label>Justificativa do ajuste<textarea name="reason" maxLength={500} required /></label>

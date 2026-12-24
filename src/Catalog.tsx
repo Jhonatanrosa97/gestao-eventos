@@ -5,6 +5,7 @@ import { CongregationDirectory } from './CongregationDirectory';
 import { EventPaymentEditor } from './EventPix';
 import { PreparedRoster } from './PreparedRoster';
 import { currency, parsePrice } from './money';
+import { eventStatusLabels, type EventStatus } from './eventStatus';
 import { eventBrandings, findEventBranding } from './eventBranding';
 
 type Organization = { id: string; name: string; denomination: {name:string} | null };
@@ -12,13 +13,13 @@ type Church = { id: string; name: string; active:boolean };
 type Event = {
   id:string; name:string; default_price_cents:number; branding_key:string | null;
   participant_portal_key:string|null;
-  starts_on:string | null; ends_on:string | null; status:'draft'|'open'; dates_confirmed:boolean;
+  starts_on:string | null; ends_on:string | null; status:EventStatus; dates_confirmed:boolean;
   venue:string | null; city:string | null; state_code:string | null;
 };
 type CatalogData = { churches: Church[]; events: Event[] };
 
-export function Catalog({api, organizations, onEventsChange}: {
-  api: SupabaseClient; organizations: Organization[]; onEventsChange: () => void;
+export function Catalog({api, organizations, onEventsChange, financialPaused}: {
+  api: SupabaseClient; organizations: Organization[]; onEventsChange: () => void; financialPaused:boolean;
 }) {
   const [organizationId, setOrganizationId] = useState(organizations[0].id);
   const [data, setData] = useState<CatalogData | null>(null);
@@ -177,6 +178,7 @@ export function Catalog({api, organizations, onEventsChange}: {
           <label>Situação do evento<select name="eventStatus" defaultValue={event?.status ?? 'draft'}>
             <option value="draft">Rascunho</option>
             <option value="open">Aberto</option>
+            <option value="closed">Encerrado</option>
           </select></label>
           <label>Identidade visual<select name="branding" defaultValue={event?.branding_key ?? ''}>
             <option value="">Tema padrão da plataforma</option>
@@ -193,7 +195,7 @@ export function Catalog({api, organizations, onEventsChange}: {
             <span className="event-label">
               {brand && <img src={brand.assets.blueMark} alt="" width="356" height="427" />}
               <span>{item.name} · {currency.format(item.default_price_cents / 100)}
-                <small>{item.status==='draft' ? 'Rascunho' : 'Aberto'}{brand ? ' · '+brand.title+' '+brand.year : ''}</small>
+                <small>{eventStatusLabels[item.status]}{brand ? ' · '+brand.title+' '+brand.year : ''}</small>
                 {item.starts_on && <small>
                   {item.starts_on.split('-').reverse().join('/')}{item.ends_on ? ' a '+item.ends_on.split('-').reverse().join('/') : ''}
                   {!item.dates_confirmed && ' · Datas a confirmar'}
@@ -206,8 +208,8 @@ export function Catalog({api, organizations, onEventsChange}: {
         })}</ul>
       </div>
     </div>}
-    {data && <EventPaymentEditor key={'payment:' + organizationId} api={api} events={data.events} />}
+    {data && <EventPaymentEditor readOnly={financialPaused} key={'payment:' + organizationId} api={api} events={data.events} />}
     {data && <LeaderAssignments key={organizationId} api={api} organizationId={organizationId}
-      churches={data.churches} events={data.events.filter(event=>event.status==='open')} revision={revision} restricted={Boolean(organization?.denomination)} onChange={onEventsChange} />}
+      churches={data.churches} events={data.events.filter(event=>event.status!=='closed')} revision={revision} restricted={Boolean(organization?.denomination)} onChange={onEventsChange} />}
   </div>;
 }

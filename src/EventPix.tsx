@@ -15,7 +15,7 @@ export type EventPaymentSettings = {
 
 export const paymentSettingsFields = 'event_id,pix_key_type,pix_key,recipient_name,bank_name,instructions,accepts_receipts,is_test';
 
-export function EventPaymentEditor({api,events}:{api:SupabaseClient;events:{id:string;name:string}[]}) {
+export function EventPaymentEditor({api,events,readOnly}:{api:SupabaseClient;events:{id:string;name:string}[];readOnly:boolean}) {
   const [selected,setSelected] = useState('');
   const [settings,setSettings] = useState<EventPaymentSettings | null>(null);
   const [busy,setBusy] = useState(false);
@@ -47,6 +47,7 @@ export function EventPaymentEditor({api,events}:{api:SupabaseClient;events:{id:s
 
   async function save(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    if (readOnly) return;
     if (!selected || busy || loading) return;
     const fields = new FormData(event.currentTarget);
     const value = (name:string)=>String(fields.get(name) ?? '').trim() || null;
@@ -86,7 +87,8 @@ export function EventPaymentEditor({api,events}:{api:SupabaseClient;events:{id:s
     </select></label>
     {loading && <p role="status">Carregando configurações de pagamento…</p>}
     {failed && <p role="alert">Não foi possível carregar. <button type="button" onClick={()=>setRevision(v=>v+1)}>Tentar novamente</button></p>}
-    {selected && !loading && !failed && <form key={selected} onSubmit={save}>
+    {selected && readOnly && !loading && !failed && <EventPix settings={settings} />}
+    {selected && !readOnly && !loading && !failed && <form key={selected} onSubmit={save}>
       <label>Tipo da chave Pix<select name="type" defaultValue={settings?.pix_key_type ?? ''}>
         <option value="">Sem chave Pix</option>
         {Object.entries(keyTypes).map(([type,label])=><option value={type} key={type}>{label}</option>)}

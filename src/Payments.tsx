@@ -1,22 +1,14 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
-import { currency, parsePrice } from './money';
+import { currency } from './money';
 import { EventPix, paymentSettingsFields, type EventPaymentSettings } from './EventPix';
+import { validateReceipt } from './receiptFile';
 
 const bucket = 'payment-receipts';
-const methods = {pix:'Pix',cash:'Dinheiro',transfer:'Transferência',other:'Outro'};
-const statuses = {pending:'Aguardando conferência',confirmed:'Confirmado',rejected:'Rejeitado',reversed:'Estornado'};
-const receiptTypes = {
-  'image/png': {extension:'png', signature:[137,80,78,71,13,10,26,10]},
-  'image/jpeg': {extension:'jpg', signature:[255,216,255]},
-  'application/pdf': {extension:'pdf', signature:[37,80,68,70,45]},
-};
+const methods = {pix:'Pix',card:'Cartão',cash:'Dinheiro',transfer:'Transferência',other:'Outro'};
+const statuses = {awaiting_receipt:'Aguardando comprovante',pending:'Aguardando conferência',confirmed:'Confirmado',rejected:'Rejeitado',reversed:'Estornado'};
 const money = (cents: number) => currency.format(cents / 100);
 const localDate = (date:string) => date.split('-').reverse().join('/');
-const today = () => new Intl.DateTimeFormat('en-CA',{
-  timeZone:'America/Sao_Paulo',year:'numeric',month:'2-digit',day:'2-digit',
-}).format(new Date());
-
 type Payment = {
   id: string; registration_id: string; amount_cents: number; paid_on: string;
   method: keyof typeof methods; note: string | null; status: keyof typeof statuses;
@@ -30,19 +22,19 @@ type Balance = {
 type ReviewRegistration = { profile: {display_name:string} | null;
   group: {name:string; event:{name:string} | null} | null;
 };
-type Attempt = {
-  id:string; amount:number; date:string; method:string; note:string;
-  file:File | null; extension:string | null;
-};
+const needsPixReceipt = (payment:Payment) => payment.method==='pix' &&
+  (payment.status==='awaiting_receipt' || (payment.status==='pending' && !payment.receipt_path));
+
 const paymentFields = 'id,registration_id,amount_cents,paid_on,method,note,status,receipt_path,rejection_reason,origin,reversed_at,reversal_reason';
 
 async function downloadReceipt(api:SupabaseClient,path:string) {
   const {data,error} = await api.storage.from(bucket).download(path);
   if (error || !data) throw Error();
+  const {extension} = await validateReceipt(data,path);
   const url = URL.createObjectURL(data);
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'comprovante.' + path.split('.').at(-1);
+  link.download = 'comprovante.' + extension;
   link.click();
   setTimeout(()=>URL.revokeObjectURL(url),1000);
 }
@@ -61,7 +53,7 @@ const historyDate = new Intl.DateTimeFormat('pt-BR',{timeZone:'America/Sao_Paulo
 
 function PaymentHistoryDetails({payment}:{payment:Payment}) {
   return <>
-    <strong>{money(payment.amount_cents)} · {statuses[payment.status]}</strong>
+    <strong>{money(payment.amount_cents)} · {needsPixReceipt(payment)?statuses.awaiting_receipt:statuses[payment.status]}</strong>
     <p>{methods[payment.method]} · {localDate(payment.paid_on)}
       {payment.origin==='manual' ? ' · Lançado pelo líder' : ''}</p>
     {payment.rejection_reason && <p>Motivo da rejeição: {payment.rejection_reason}</p>}
@@ -69,7 +61,7 @@ function PaymentHistoryDetails({payment}:{payment:Payment}) {
   </>;
 }
 
-function BalanceSummary({balance}:{balance:Balance}) {
+function BalanceSummary({balance,provisional=false}:{balance:Balance;provisional?:boolean}) {
   const percent = balance.price_cents > 0
     ? Math.min(100, Math.floor(100 * balance.confirmed_cents / balance.price_cents))
     : null;
@@ -79,142 +71,82 @@ function BalanceSummary({balance}:{balance:Balance}) {
       <progress value={Math.min(balance.confirmed_cents, balance.price_cents)} max={balance.price_cents} />
     </label>}
     <dl className="balance-summary">
-      <div><dt>Valor da inscrição</dt><dd>{money(balance.price_cents)}</dd></div>
+      <div><dt>{provisional?'Preço provisório':'Valor da inscrição'}</dt><dd>{money(balance.price_cents)}</dd></div>
       <div><dt>Pago e confirmado</dt><dd>{money(balance.confirmed_cents)}</dd></div>
       <div><dt>Aguardando conferência</dt><dd>{money(balance.pending_cents)}</dd></div>
-      <div><dt>Falta pagar</dt><dd>{money(balance.balance_cents)}</dd></div>
+      <div><dt>{provisional?'Saldo estimado':'Falta pagar'}</dt><dd>{money(balance.balance_cents)}</dd></div>
     </dl>
     {balance.excess_cents > 0 && <p>Valor excedente para conferência: {money(balance.excess_cents)}.</p>}
   </>;
 }
 
-export function ParticipantPayments({api,registrationId,eventId}:{api:SupabaseClient;registrationId:string;eventId?:string}) {
-  const [settings,setSettings] = useState<EventPaymentSettings | null>(null);
+type RegistrationLot = {
+  status: 'legacy'|'guaranteed'|'review'|'provisional'|'unavailable'|'assigned'|'awaiting_deposit';
+  lot_name: string | null;
+  price_cents: number | null;
+  minimum_cents: number | null;
+};
+
+export function ParticipantPayments({api,registrationId}:{api:SupabaseClient;registrationId:string}) {
+  const [lot,setLot] = useState<RegistrationLot | null>(null);
   const [balance,setBalance] = useState<Balance | null>(null);
   const [payments,setPayments] = useState<Payment[]>([]);
   const [version,setVersion] = useState(0);
-  const [attempt,setAttempt] = useState<Attempt | null>(null);
-  const [busy,setBusy] = useState(false);
   const [status,setStatus] = useState('');
   const [loadError,setLoadError] = useState(false);
-  const [formVersion,setFormVersion] = useState(0);
 
   useEffect(()=>{
     let current = true;
     async function load() {
       setLoadError(false);
       try {
-        const [summary,history,paymentSettings] = await Promise.all([
+        const [summary,history,registeredLot] = await Promise.all([
           api.from('registration_balances').select('*').eq('registration_id',registrationId).single<Balance>(),
           api.from('payment_submissions').select(paymentFields).eq('registration_id',registrationId)
             .neq('status','draft').order('created_at',{ascending:false}).returns<Payment[]>(),
-          eventId ? api.from('event_payment_settings').select(paymentSettingsFields).eq('event_id',eventId)
-            .maybeSingle<EventPaymentSettings>() : {data:null,error:null},
+          api.rpc('read_registration_lot',{p_registration:registrationId}).maybeSingle<RegistrationLot>(),
         ]);
-        if (summary.error || history.error || paymentSettings.error) throw Error();
-        if (current) {setBalance(summary.data);setPayments(history.data);setSettings(paymentSettings.data);}
+        if (summary.error || history.error) throw Error();
+        if (current) {setBalance(summary.data);setPayments(history.data);setLot(registeredLot.data);}
       } catch {
         if (current) setLoadError(true);
       }
     }
     void load();
     return ()=>{current=false;};
-  },[api,registrationId,eventId,version]);
+  },[api,registrationId,version]);
 
-  async function send(item:Attempt) {
-    setStatus('');
-    try {
-      const prepared = await api.rpc('prepare_payment',{
-        p_id:item.id,p_registration_id:registrationId,p_amount_cents:item.amount,p_paid_on:item.date,
-        p_method:item.method,p_note:item.note,p_receipt_extension:item.extension,
-      });
-      if (prepared.error) throw Error();
-      if (prepared.data === 'draft' && item.file) {
-        const path = item.id + '.' + item.extension;
-        const uploaded = await api.storage.from(bucket).upload(path,item.file,{contentType:item.file.type,upsert:false});
-        if (uploaded.error) {
-          // An interrupted response can leave the first upload in Storage.
-          const existing = await api.storage.from(bucket).exists(path);
-          if (!existing.data || existing.error) throw Error();
-        }
-        const {error} = await api.rpc('finish_payment',{p_id:item.id});
-        if (error) throw Error();
-      }
-      setAttempt(null);
-      setFormVersion(value=>value+1);
-      setVersion(value=>value+1);
-      setStatus('Pagamento informado. O saldo será atualizado após a conferência do líder.');
-    } catch {
-      setStatus('O envio não foi concluído. Tente novamente para continuar o mesmo envio.');
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function submit(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || attempt) return;
-    const fields = new FormData(event.currentTarget);
-    const amount = parsePrice(String(fields.get('amount') ?? ''));
-    if (amount === null || amount <= 0) {setStatus('Informe um valor maior que zero, em reais.');return;}
-    const selected = fields.get('receipt');
-    const file = selected instanceof File && selected.name ? selected : null;
-    const type = file && receiptTypes[file.type as keyof typeof receiptTypes];
-    setBusy(true);
-    if (file) {
-      try {
-        if (!type || file.size > 5*1024*1024) throw Error();
-        const prefix = new Uint8Array(await file.slice(0,type.signature.length).arrayBuffer());
-        if (!type.signature.every((byte,index)=>prefix[index]===byte)) throw Error();
-      } catch {
-        setStatus('Selecione um JPG, PNG ou PDF válido de até 5 MB.');
-        setBusy(false);
-        return;
-      }
-    }
-    const item = {id:crypto.randomUUID(),amount,date:String(fields.get('date')),method:String(fields.get('method')),
-      note:String(fields.get('note') ?? ''),file,extension:type ? type.extension : null};
-    setAttempt(item);
-    await send(item);
-  }
-
-  return <>
-    {balance && <EventPix key={eventId} settings={settings} />}
-    <div className="payment-card">
+  const displayBalance=balance && lot?.status==='provisional' && lot.price_cents!==null
+    ? {...balance,price_cents:lot.price_cents,balance_cents:Math.max(lot.price_cents-balance.confirmed_cents,0),
+      excess_cents:Math.max(balance.confirmed_cents-lot.price_cents,0)}
+    : balance;
+  return <div className="payment-card">
     <h3>Pagamentos da inscrição</h3>
+    <p>Para pagamentos e comprovantes, siga a orientação da organização. Aqui você consulta o histórico e o saldo.</p>
     {loadError && <p role="alert">Não foi possível atualizar o financeiro.</p>}
-    <button type="button" className="secondary" disabled={busy} onClick={()=>setVersion(v=>v+1)}>Atualizar saldo</button>
-    {balance && <BalanceSummary balance={balance} />}
+    <button type="button" className="secondary" onClick={()=>setVersion(v=>v+1)}>Atualizar saldo</button>
+    {lot?.status==='guaranteed' && <p>Lote garantido · {lot.lot_name}</p>}
+    {lot?.status==='assigned' && <p>Lote atribuído · {lot.lot_name}</p>}
+    {lot?.status==='awaiting_deposit' && <p>Entrada a comprovar · {lot.lot_name}</p>}
+    {lot?.status==='review' && <p>Garantia em revisão. O preço permanece até decisão administrativa.</p>}
+    {lot?.status==='provisional' && lot.price_cents!==null && <p><strong>Aguardando entrada</strong> · {lot.lot_name}. O preço pode mudar até a garantia.</p>}
+    {lot?.status==='unavailable' && <p>Sem lote vigente. A organização precisa conferir o preço antes de uma nova garantia.</p>}
+    {displayBalance && lot?.status!=='unavailable' && <BalanceSummary balance={displayBalance} provisional={lot?.status==='provisional'} />}
+    {balance && lot?.status==='unavailable' && <p>Confirmado {money(balance.confirmed_cents)} · Pendente {money(balance.pending_cents)}</p>}
     {!balance && !loadError && <p role="status">Carregando saldo…</p>}
-    <form key={formVersion} onSubmit={submit}>
-      <fieldset disabled={busy || Boolean(attempt)}>
-        <legend>Informar pagamento parcial</legend>
-        <label>Valor pago (R$)<input name="amount" inputMode="decimal" required /></label>
-        <label>Data do pagamento<input name="date" type="date" defaultValue={today()} max={today()} required /></label>
-        <label>Meio de pagamento<select name="method">{Object.entries(methods).map(([value,label])=>
-          <option key={value} value={value}>{label}</option>)}</select></label>
-        <label>Observação<textarea name="note" maxLength={500} /></label>
-        {settings?.accepts_receipts !== false && <label>Comprovante opcional (JPG, PNG ou PDF de até 5 MB)
-          <input name="receipt" type="file" accept="image/jpeg,image/png,application/pdf" />
-        </label>}
-        <button disabled={!balance}>Enviar para conferência</button>
-      </fieldset>
-    </form>
-    {attempt && !busy && <div className="payment-actions">
-      <button onClick={()=>{setBusy(true);void send(attempt);}}>Tentar envio novamente</button>
-      <button className="secondary" onClick={()=>{setAttempt(null);setStatus('Envio encerrado nesta tela. Atualize o saldo para conferir se foi recebido.');setVersion(v=>v+1);}}>Encerrar tentativa</button>
-    </div>}
-    <p role="status">{busy ? 'Enviando…' : status}</p>
-    {payments.length > 0 && <ul className="payment-list">{payments.map(payment=><li key={payment.id}>
+    <p role="status">{status}</p>
+    {payments.length > 0 && <ul className="payment-list">{payments.map(payment=><li key={payment.id} data-payment-id={payment.id}>
       <PaymentHistoryDetails payment={payment} />
       {payment.receipt_path && <ReceiptButton api={api} path={payment.receipt_path}
         onError={()=>setStatus('Não foi possível baixar o comprovante.')} />}
     </li>)}</ul>}
-    </div>
-  </>;
+  </div>;
 }
 
-export function PaymentReview({api,groupIds,onReviewed}:{api:SupabaseClient;groupIds:string[];onReviewed:()=>void}) {
+export function PaymentReview({api,groupIds,admin=false,onReviewed,onQueueChange,readOnly}:{
+  api:SupabaseClient;groupIds:string[];admin?:boolean;readOnly:boolean;onReviewed:()=>void;
+  onQueueChange?:(value:{loading:boolean;count:number|null})=>void;
+}) {
   const [entries,setEntries] = useState<(Payment & {registration: ReviewRegistration})[]>([]);
   const [version,setVersion] = useState(0);
   const [status,setStatus] = useState('');
@@ -229,31 +161,36 @@ export function PaymentReview({api,groupIds,onReviewed}:{api:SupabaseClient;grou
     async function load() {
       setLoading(true);
       setLoadError(false);
+      onQueueChange?.({loading:true,count:null});
       try {
-        const {data,error} = await api.from('payment_submissions').select(
+        let query = api.from('payment_submissions').select(
           paymentFields + ',registration:registrations!inner(profile:profiles!registrations_participant_id_fkey(display_name),group:event_groups(name,event:events(name)))',
-        ).in('registration.group_id',groups.split(',')).eq('status','pending')
-          .order('created_at').returns<(Payment & {registration:ReviewRegistration})[]>();
+          onQueueChange ? {count:'exact'} : undefined,
+        ).eq('status','pending').eq('origin','participant').or('method.neq.pix,receipt_path.not.is.null');
+        if (!admin) query=query.in('registration.group_id',groups.split(',')).eq('method','pix').not('receipt_path','is',null);
+        const {data,error,count}=await query.order('created_at').returns<(Payment & {registration:ReviewRegistration})[]>();
         if (error) throw Error();
-        if (current) setEntries(data);
+        if (current) {setEntries(data);onQueueChange?.({loading:false,count});}
       } catch {
-        if (current) {setEntries([]);setLoadError(true);}
+        if (current) {setEntries([]);setLoadError(true);onQueueChange?.({loading:false,count:null});}
       } finally {
         if (current) setLoading(false);
       }
     }
     void load();
     return ()=>{current=false;};
-  },[api,groups,version]);
+  },[api,admin,groups,version,onQueueChange]);
 
   async function review(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !selection) return;
-    const reason = String(new FormData(event.currentTarget).get('reason') ?? '').trim();
+    if (readOnly || busy || !selection) return;
+    const fields = new FormData(event.currentTarget);
+    const reason = String(fields.get('reason') ?? '').trim();
     if (selection.decision === 'rejected' && !reason) {setStatus('Preencha o motivo da rejeição.');return;}
     setBusy(true);
     try {
-      const {error} = await api.rpc('review_payment',{p_id:selection.id,p_decision:selection.decision,p_reason:reason});
+      const {error} = await api.rpc('review_direct_pix',{p_id:selection.id,p_decision:selection.decision,p_reason:reason,
+        p_effective:fields.get('effective') || null,p_destination:fields.get('destination') || null});
       if (error) throw Error();
       setStatus(selection.decision === 'confirmed' ? 'Pagamento confirmado. O saldo foi atualizado.' : 'Pagamento rejeitado. O saldo não mudou.');
       setSelection(null);
@@ -267,12 +204,12 @@ export function PaymentReview({api,groupIds,onReviewed}:{api:SupabaseClient;grou
   }
 
   return <div className="catalog">
-    <h2>Conferência de pagamentos</h2>
+    <h2>{admin?'Conferência de pagamentos dos participantes':'Pix enviados pelos participantes'}</h2>
     <button className="secondary" disabled={busy || loading} onClick={()=>setVersion(v=>v+1)}>Atualizar fila</button>
     <p role="status">{loading ? 'Carregando pagamentos…' : status}</p>
     {loadError && <p role="alert">Não foi possível carregar a fila.</p>}
     {!loading && !loadError && !entries.length && <p>Nenhum pagamento aguardando conferência.</p>}
-    {entries.map(payment=><div className="payment-card" key={payment.id}>
+    {entries.map(payment=><div className="payment-card" key={payment.id} data-payment-id={payment.id}>
       <h3>{payment.registration.profile?.display_name ?? 'Participante'} · {money(payment.amount_cents)}</h3>
       <p>{payment.registration.group?.event?.name} · {payment.registration.group?.name}</p>
       <p>{methods[payment.method]} · {localDate(payment.paid_on)}</p>
@@ -280,14 +217,30 @@ export function PaymentReview({api,groupIds,onReviewed}:{api:SupabaseClient;grou
       <div className="payment-actions">
         {payment.receipt_path && <ReceiptButton api={api} path={payment.receipt_path}
           onError={()=>setStatus('Não foi possível baixar o comprovante.')} />}
-        <button type="button" disabled={busy || loading} onClick={()=>setSelection({id:payment.id,decision:'confirmed'})}>Confirmar recebimento</button>
-        <button type="button" className="secondary" disabled={busy || loading}
-          onClick={()=>setSelection({id:payment.id,decision:'rejected'})}>Rejeitar</button>
+        {!readOnly && <>
+          <button type="button" disabled={busy || loading} onClick={()=>setSelection({id:payment.id,decision:'confirmed'})}>Confirmar recebimento</button>
+          <button type="button" className="secondary" disabled={busy || loading}
+            onClick={()=>setSelection({id:payment.id,decision:'rejected'})}>Rejeitar</button>
+        </>}
       </div>
-      {selection?.id === payment.id && <form key={selection.decision} onSubmit={review}>
+      {!readOnly && selection?.id === payment.id && <form key={selection.decision} onSubmit={review}>
         {selection.decision === 'rejected'
           ? <label>Motivo da rejeição<textarea name="reason" maxLength={500} required /></label>
-          : <p>Confira o recebimento de {money(payment.amount_cents)} antes de confirmar.</p>}
+          : <>
+            <p>Confira o recebimento de {money(payment.amount_cents)} antes de confirmar.</p>
+            {<>
+              <label>Data efetiva comprovada em Brasília<input type="datetime-local" name="effective" required /></label>
+              <div className="financial-field">
+                <label htmlFor={`pix-destination-${payment.id}`}>Destino</label>
+                <select id={`pix-destination-${payment.id}`} name="destination" defaultValue="" required>
+                  <option value="">Selecione</option>
+                  <option value="organization">Recebido diretamente pela organização</option>
+                  <option value="congregation">Recebido pela congregação</option>
+                </select>
+              </div>
+              <label>Como o pagamento foi conferido<textarea name="reason" maxLength={500} required /></label>
+            </>}
+          </>}
         <div className="payment-actions">
           <button disabled={busy || loading}>{selection.decision === 'confirmed' ? 'Confirmar pagamento' : 'Confirmar rejeição'}</button>
           <button type="button" className="secondary" disabled={busy} onClick={()=>setSelection(null)}>Cancelar</button>
@@ -302,8 +255,8 @@ type PayableRegistration = {
   profile:{display_name:string} | null;
 };
 
-export function ManagedPayments({api,userId,groups,refreshKey,onChanged}:{
-  api:SupabaseClient;userId:string;groups:{id:string;label:string}[];refreshKey:number;onChanged:()=>void;
+export function ManagedPayments({api,userId,groups,refreshKey,onChanged,readOnly}:{
+  api:SupabaseClient;userId:string;groups:{id:string;label:string;eventId:string}[];refreshKey:number;onChanged:()=>void;readOnly:boolean;
 }) {
   const [group,setGroup] = useState('');
   const [registration,setRegistration] = useState('');
@@ -318,8 +271,29 @@ export function ManagedPayments({api,userId,groups,refreshKey,onChanged}:{
   const [retryLoad,setRetryLoad] = useState(0);
   const [historyPage,setHistoryPage] = useState(0);
   const [hasNext,setHasNext] = useState(false);
-  const attempt = useRef<{id:string;fingerprint:string} | null>(null);
+  const [batchIds,setBatchIds] = useState<Set<string> | null>(null);
   const historyPageSize=20;
+  const eventId = groups.find(item=>item.id===group)?.eventId;
+  const [pix,setPix] = useState<{eventId:string;settings:EventPaymentSettings|null;error:boolean}|null>(null);
+
+  useEffect(()=>{
+    if (!eventId) return;
+    const selectedEventId = eventId;
+    let current = true;
+    async function loadPix() {
+      try {
+        const {data,error} = await api.from('event_payment_settings').select(paymentSettingsFields)
+          .eq('event_id',selectedEventId).maybeSingle<EventPaymentSettings>();
+        if (error) throw error;
+        if (current) setPix({eventId:selectedEventId,settings:data,error:false});
+      } catch {
+        if (current) setPix({eventId:selectedEventId,settings:null,error:true});
+      }
+    }
+    void loadPix();
+    return ()=>{current=false;};
+  },[api,eventId,retryLoad]);
+
 
   useEffect(()=>{
     if (!group) return;
@@ -342,7 +316,7 @@ export function ManagedPayments({api,userId,groups,refreshKey,onChanged}:{
     }
     void load();
     return ()=>{current=false;};
-  },[api,userId,group,retryLoad]);
+  },[api,userId,group,retryLoad,refreshKey]);
 
   useEffect(()=>{
     if (!registration) return;
@@ -358,8 +332,16 @@ export function ManagedPayments({api,userId,groups,refreshKey,onChanged}:{
         ]);
         if (summary.error || records.error) throw Error();
         if (!current) return;
+        const page = records.data.slice(0,historyPageSize);
+        const batches = await Promise.all(page.filter(payment=>payment.origin==='manual' && payment.status==='confirmed').map(async payment=>{
+          const result=await api.rpc('is_financial_batch_payment',{p_submission:payment.id});
+          if (result.error) throw result.error;
+          return result.data===true ? payment.id : null;
+        }));
+        if (!current) return;
+        setBatchIds(new Set(batches.filter(id=>id!==null)));
         setBalance(summary.data);
-        setHistory(records.data.slice(0,historyPageSize));
+        setHistory(page);
         setHasNext(records.data.length>historyPageSize);
       } catch {
         if (current) {setBalance(null);setHistory([]);setLoadError('Não foi possível carregar o histórico.');}
@@ -379,43 +361,12 @@ export function ManagedPayments({api,userId,groups,refreshKey,onChanged}:{
     setHistoryPage(0);
     setHasNext(false);
     setStatus('');
-    attempt.current=null;
-  }
-
-  async function record(event:FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (busy || !registration) return;
-    const form=event.currentTarget;
-    const fields=new FormData(form);
-    const amount=parsePrice(String(fields.get('amount') ?? ''));
-    if (amount===null || amount<=0) {setStatus('Informe um valor maior que zero.');return;}
-    const args={
-      p_registration_id:registration,p_amount_cents:amount,p_paid_on:String(fields.get('date')),
-      p_method:String(fields.get('method')),p_note:String(fields.get('note') ?? '').trim(),
-      p_acknowledged:fields.has('acknowledged'),
-    };
-    const fingerprint=JSON.stringify(args);
-    if (attempt.current?.fingerprint!==fingerprint) attempt.current={id:crypto.randomUUID(),fingerprint};
-    setBusy(true);
-    setStatus('');
-    try {
-      const {error}=await api.rpc('record_manual_payment',{p_id:attempt.current.id,...args});
-      if (error) throw error;
-      attempt.current=null;
-      form.reset();
-      setHistoryPage(0);
-      onChanged();
-      setStatus('Recebimento registrado e confirmado.');
-    } catch {
-      setStatus('Não foi possível confirmar o registro. Tente novamente com os mesmos dados para evitar duplicidade.');
-    } finally {
-      setBusy(false);
-    }
+    setBatchIds(null);
   }
 
   async function reverse(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || !reverseId) return;
+    if (readOnly || busy || !reverseId) return;
     const fields=new FormData(event.currentTarget);
     const reason=String(fields.get('reason') ?? '').trim();
     if (!reason) {setStatus('Informe a justificativa do estorno.');return;}
@@ -437,13 +388,16 @@ export function ManagedPayments({api,userId,groups,refreshKey,onChanged}:{
   }
 
   return <div className="catalog">
-    <h2>Lançamentos e estornos</h2>
+    <h2>Pagamentos por inscrição</h2>
     <label>Grupo para consultar<select value={group} disabled={busy} onChange={event=>{
       setGroup(event.target.value);setRegistrations([]);setLoadError('');chooseRegistration('');
     }}>
       <option value="">Selecione um grupo</option>
       {groups.map(item=><option value={item.id} key={item.id}>{item.label}</option>)}
     </select></label>
+    {eventId && pix?.eventId===eventId && (pix.error
+      ? <p role="alert">Não foi possível consultar o Pix do evento. <button type="button" className="secondary" onClick={()=>setRetryLoad(value=>value+1)}>Tentar novamente</button></p>
+      : <EventPix key={eventId} settings={pix.settings} />)}
     {group && <label>Inscrição para consultar<select value={registration} disabled={busy} onChange={event=>{
       setLoadError('');chooseRegistration(event.target.value);
     }}>
@@ -453,31 +407,21 @@ export function ManagedPayments({api,userId,groups,refreshKey,onChanged}:{
     {loadError && <p role="alert">{loadError} <button type="button" onClick={()=>{setLoadError('');setRetryLoad(v=>v+1);}}>Tentar novamente</button></p>}
     {registration && <div className="payment-card">
       {balance && <BalanceSummary balance={balance} />}
-      <form key={registration} onSubmit={record}>
-        <fieldset disabled={busy || !balance}>
-          <legend>Registrar recebimento manual</legend>
-          <label>Valor recebido (R$)<input name="amount" inputMode="decimal" required /></label>
-          <label>Data do recebimento<input name="date" type="date" defaultValue={today()} max={today()} required /></label>
-          <label>Meio de pagamento<select name="method">{Object.entries(methods).map(([value,label])=>
-            <option key={value} value={value}>{label}</option>)}</select></label>
-          <label>Observação<textarea name="note" maxLength={500} /></label>
-          <label className="check-option"><input type="checkbox" name="acknowledged" required /> Conferi o recebimento desse valor.</label>
-          <button>Registrar e confirmar</button>
-        </fieldset>
-      </form>
+      {!readOnly && <p><a href="#novo-lancamento-financeiro">Registrar um novo recebimento</a></p>}
       <h3>Histórico da inscrição</h3>
       {loading && <p role="status">Carregando histórico…</p>}
       {!loading && !loadError && !history.length && <p>Nenhum pagamento registrado.</p>}
-      {history.length > 0 && <ul className="payment-list">{history.map(payment=><li key={payment.id}>
+      {history.length > 0 && <ul className="payment-list">{history.map(payment=><li key={payment.id} data-payment-id={payment.id}>
         <PaymentHistoryDetails payment={payment} />
         {payment.note && <p>Observação: {payment.note}</p>}
+        {batchIds?.has(payment.id) && <p>Parcela de uma operação conferida. O estorno é feito sobre a operação completa.</p>}
         <div className="payment-actions">
           {payment.receipt_path && <ReceiptButton api={api} path={payment.receipt_path}
             onError={()=>setStatus('Não foi possível baixar o comprovante.')} />}
-          {payment.status==='confirmed' && reverseId!==payment.id && <button type="button" className="secondary" disabled={busy || loading}
+          {!readOnly && payment.status==='confirmed' && batchIds && !batchIds.has(payment.id) && reverseId!==payment.id && <button type="button" className="secondary" disabled={busy || loading}
             onClick={()=>{setReverseId(payment.id);setStatus('');}}>Estornar lançamento</button>}
         </div>
-        {reverseId===payment.id && <form onSubmit={reverse}>
+        {!readOnly && reverseId===payment.id && <form onSubmit={reverse}>
           <p>O valor será retirado do total confirmado da inscrição.</p>
           <label>Justificativa do estorno<textarea name="reason" maxLength={500} required /></label>
           <label className="check-option"><input type="checkbox" name="acknowledged" required /> Confirmo a correção no histórico financeiro.</label>

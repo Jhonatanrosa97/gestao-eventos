@@ -34,7 +34,7 @@ export const altaFrequencia2027: EventBranding = {
   kind: 'Retiro de Verão',
   tagline: 'Ouvindo a voz de Deus',
   organizer: 'Igreja do Evangelho Quadrangular',
-  publicPath: '/eventos/alta-frequencia-2027/',
+  publicPath: '/',
   palette: {
     orange:'#F76508', red:'#F61504', darkRed:'#B22216', cyan:'#91DFE2',
     teal:'#5DA1A2', darkTeal:'#336465', gold:'#EFA03F', black:'#000000',
@@ -55,12 +55,14 @@ export function findEventBranding(key?:string | null) {
   return eventBrandings.find(theme => theme.key === key);
 }
 
+export const appPath = '/app/';
+
 export function eventLoginPath(theme:EventBranding) {
-  return '/?' + new URLSearchParams({evento:theme.key});
+  return appPath + '?' + new URLSearchParams({evento:theme.key});
 }
 
 export function registrationPath(eventKey?: string) {
   const params = new URLSearchParams({cadastro:'1'});
   if (eventKey) params.set('evento', eventKey);
-  return '/?' + params;
+  return appPath + '?' + params;
 }

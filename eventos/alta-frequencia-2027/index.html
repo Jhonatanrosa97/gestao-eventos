@@ -9,6 +9,25 @@
     <title>Alta Frequência 2027 · Retiro de Verão</title>
   </head>
   <body>
+    <svg class="retreat-film-filter" width="0" height="0" aria-hidden="true" focusable="false">
+      <defs>
+        <filter id="af-film-depth" x="-4%" y="-4%" width="108%" height="108%" color-interpolation-filters="sRGB">
+          <feColorMatrix in="SourceGraphic" result="warm" type="matrix" values="
+            1.10 0 0 0 -.04
+            0 .28 0 0 -.01
+            0 0 0 0 0
+            0 0 0 1 0" />
+          <feOffset in="warm" dx="-6" dy="2" result="warmEdge" />
+          <feColorMatrix in="SourceGraphic" result="cool" type="matrix" values="
+            0 0 0 0 0
+            0 .80 0 0 -.03
+            0 0 1.11 0 -.04
+            0 0 0 1 0" />
+          <feOffset in="cool" dx="6" dy="-2" result="coolEdge" />
+          <feComposite in="warmEdge" in2="coolEdge" operator="arithmetic" k2="1" k3="1" />
+        </filter>
+      </defs>
+    </svg>
     <div id="root"></div>
     <script type="module" src="/src/event-page.tsx"></script>
   </body>

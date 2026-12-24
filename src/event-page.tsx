@@ -1,20 +1,21 @@
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
 import { brandingColors } from './EventBrand';
-import { altaFrequencia2027 as theme, eventLoginPath, registrationPath } from './eventBranding';
+import { altaFrequencia2027 as theme, eventLoginPath } from './eventBranding';
 import { currency } from './money';
-import { RetreatWave } from './RetreatWave';
+import { altaFrequenciaMinimumEntry, lotPaymentMethods, type EventLot } from './eventLots';
 import './event-page.css';
-
-type Lot = {
-  lot_number:number;starts_on:string;ends_on:string|null;price_cents:number;pix_deposit_cents:number|null;
-  balance_due_on:string|null;credit_installments:boolean;active_today:boolean|null;
-};
-
-type PortalStatus = 'checking' | 'open' | 'closed' | 'unavailable';
 
 const brandPath = '/brand/alta-frequencia-2027/';
 const retreatDates = '6 a 9 de fevereiro de 2027';
+const frequencies = [
+  ['pt-BR','Alta Frequência'],
+  ['en','High Frequency'],
+  ['es','Alta Frecuencia'],
+  ['fr','Haute Fréquence'],
+  ['it','Alta Frequenza'],
+  ['ja','高周波'],
+] as const;
 
 function dateLabel(date:string) {
   return date.split('-').reverse().join('/');
@@ -23,11 +24,19 @@ function dateLabel(date:string) {
 function EventPage() {
   const page = useRef<HTMLDivElement>(null);
   const login = eventLoginPath(theme);
-  const signup = registrationPath(theme.key);
-  const [status,setStatus] = useState<PortalStatus>('checking');
-  const [lots,setLots] = useState<Lot[]|null>(null);
+  const [lots,setLots] = useState<EventLot[]|null>(null);
   const [scheduleError,setScheduleError] = useState(false);
-  const [motionPaused,setMotionPaused] = useState(false);
+  const film = useRef<HTMLVideoElement>(null);
+
+  useEffect(()=>{
+    const video = film.current;
+    if (!video) return;
+    const motion = matchMedia('(prefers-reduced-motion: reduce)');
+    const sync = ()=>{ if (motion.matches) video.pause(); else void video.play().catch(()=>{}); };
+    sync();
+    motion.addEventListener('change',sync);
+    return ()=>motion.removeEventListener('change',sync);
+  },[]);
 
   useEffect(()=>{
     let current = true;
@@ -35,22 +44,12 @@ function EventPage() {
       try {
         const {supabase} = await import('./supabase');
         if (!supabase) throw Error();
-        const [portal,schedule] = await Promise.allSettled([
-          supabase.rpc('event_portal_is_open',{p_key:theme.key}),
-          supabase.rpc('read_event_lots',{p_key:theme.key}),
-        ]);
+        const {data,error} = await supabase.rpc('read_event_lots',{p_key:theme.key});
         if (!current) return;
-        if (portal.status==='fulfilled' && !portal.value.error && typeof portal.value.data==='boolean') {
-          setStatus(portal.value.data ? 'open' : 'closed');
-        } else setStatus('unavailable');
-        if (schedule.status==='fulfilled' && !schedule.value.error && Array.isArray(schedule.value.data)) {
-          setLots(schedule.value.data as Lot[]);
-        } else setScheduleError(true);
+        if (!error && Array.isArray(data)) setLots(data as EventLot[]);
+        else setScheduleError(true);
       } catch {
-        if (current) {
-          setStatus('unavailable');
-          setScheduleError(true);
-        }
+        if (current) setScheduleError(true);
       }
     }
     void load();
@@ -77,17 +76,7 @@ function EventPage() {
     return ()=>{observer.disconnect();root.classList.remove('retreat--reveal');};
   },[]);
 
-  const deposit = lots?.find(lot=>lot.pix_deposit_cents!==null);
-  const open = status==='open';
-  const mainAction = open ? 'Fazer minha inscrição' : 'Criar minha conta';
-  const mainLink = open ? login : signup;
-  const availability = {
-    checking:'Consultando o estado das inscrições…',
-    open:'Inscrições abertas. Entre para escolher sua congregação e seu líder.',
-    closed:'Inscrições fechadas',
-    unavailable:'O estado das inscrições está indisponível no momento. Você pode acessar sua conta.',
-  }[status];
-
+  const firstLot = lots?.find(lot=>lot.lot_number===1);
   return <div className="retreat" ref={page} style={brandingColors(theme)}>
     <a className="retreat__skip" href="#conteudo">Ir para o conteúdo</a>
     <header className="retreat__masthead">
@@ -98,7 +87,7 @@ function EventPage() {
         <nav aria-label="Página do retiro">
           <a className="retreat__nav-section" href="#conceito">O retiro</a>
           <a className="retreat__nav-section" href="#lotes">Lotes e valores</a>
-          <a className="retreat__nav-access" href={login}>Área do participante</a>
+          <a className="retreat__nav-access" href={login}>Painel do líder</a>
         </nav>
       </div>
     </header>
@@ -107,21 +96,30 @@ function EventPage() {
       <section className="retreat__hero" aria-labelledby="retreat-title">
         <h1 id="retreat-title" className="retreat__sr">{theme.title} {theme.year}</h1>
         <div className="retreat__stage">
-          <div className="retreat__stage-content">
-            <p className="retreat__eyebrow">{theme.kind}</p>
-            <h2>Ouvindo <em>a voz de Deus</em></h2>
-            <div className="retreat__stage-actions">
-              <a className="retreat__button" href={mainLink}>{mainAction}</a>
-              <a className="retreat__stage-link" href="#conceito">Conheça o retiro</a>
-            </div>
-            <p className="retreat__availability">{availability}</p>
+          <video className="retreat__film" ref={film} muted loop playsInline preload="metadata" aria-hidden="true"
+            src={brandPath+'abertura-retreat.mp4'} />
+        </div>
+        <div className="retreat__ticker" aria-hidden="true">
+          <div className="retreat__ticker-track">
+            {[0,1].map(copy=><div className="retreat__ticker-group" key={copy}>
+              {frequencies.map(([language,label])=><span lang={language} key={language}>{label}</span>)}
+            </div>)}
           </div>
-          <RetreatWave paused={motionPaused} onToggle={()=>setMotionPaused(value=>!value)} />
         </div>
         <a className="retreat__hero-details" href="#informacoes">
           <span>{retreatDates}</span>
           <span>Centro de Eventos Turvo · Turvo, SC</span>
         </a>
+      </section>
+
+      <section id="inscricoes" className="retreat__access" aria-labelledby="acesso-titulo">
+        <div className="retreat__wrap retreat__access-inner">
+          <div>
+            <h2 id="acesso-titulo">Painel do líder</h2>
+            <p>Entre com sua conta ou faça o primeiro acesso para solicitar o vínculo com sua congregação.</p>
+          </div>
+          <a className="retreat__button" href={login}>Entrar no aplicativo</a>
+        </div>
       </section>
 
       <section id="conceito" className="retreat__introduction" aria-labelledby="retreat-introduction">
@@ -154,7 +152,7 @@ function EventPage() {
         <div className="retreat__wrap retreat__pricing-grid">
           <div className="retreat__pricing-heading" data-reveal>
             <h2 id="retreat-lots">Lotes e valores</h2>
-            <p>O valor padrão segue o lote vigente no dia em que você conclui a inscrição.</p>
+            <p>A congregação realiza o cadastro. Combine com a liderança os pagamentos feitos fora do aplicativo.</p>
           </div>
           <div className="retreat__schedule" data-reveal>
             {scheduleError && <p role="alert">Não foi possível carregar os lotes. Atualize a página para tentar novamente.</p>}
@@ -164,30 +162,18 @@ function EventPage() {
               {lots?.map(lot=><li key={lot.starts_on}>
                 <div className="retreat__lot-heading">
                   <h3>{lot.lot_number}º lote</h3>
-                  {open && lot.active_today && <span>Lote vigente</span>}
+                  {lot.active_today && <span>Lote vigente</span>}
                 </div>
                 <p className="retreat__lot-date">{lot.ends_on ? dateLabel(lot.starts_on)+' a '+dateLabel(lot.ends_on) : 'A partir de '+dateLabel(lot.starts_on)}</p>
                 <p className="retreat__lot-amount">{currency.format(lot.price_cents/100)}</p>
-                <p className="retreat__lot-method">Pix à vista ou cartão de crédito{lot.credit_installments ? ' parcelado' : ''}</p>
+                <p className="retreat__lot-method">{lotPaymentMethods(lot)}.</p>
               </li>)}
             </ol>}
-            {deposit?.pix_deposit_cents!=null && deposit.balance_due_on && <aside className="retreat__deposit">
-              <h3>Entrada no {deposit.lot_number}º lote</h3>
-              <p><strong>{currency.format(deposit.pix_deposit_cents/100)}</strong> de entrada no Pix, com saldo até <strong>{dateLabel(deposit.balance_due_on)}</strong>.</p>
+            {Boolean(lots?.length) && <aside className="retreat__deposit">
+              <h3>Entrada mínima em qualquer lote</h3>
+              <p>Garanta o preço ao somar <strong>{currency.format(altaFrequenciaMinimumEntry/100)} em pagamentos confirmados no mesmo lote</strong>. Valem Pix e cartão pagos fora do aplicativo, pela data efetiva de cada recebimento.</p>
+              <p>Parcelas menores abatem o saldo. Para o primeiro lote, quite o saldo até {firstLot?.balance_due_on ? <strong>{dateLabel(firstLot.balance_due_on)}</strong> : 'a data informada pela organização'}.</p>
             </aside>}
-          </div>
-        </div>
-      </section>
-
-      <section id="inscricoes" className="retreat__access" aria-labelledby="acesso-titulo">
-        <div className="retreat__wrap retreat__access-inner" data-reveal>
-          <div>
-            <h2 id="acesso-titulo">Seu acesso ao retiro</h2>
-            <p>{open ? 'Entre para escolher sua congregação e seu líder.' : 'Crie sua conta e confirme o e-mail. Você poderá usá-la quando as inscrições abrirem.'}</p>
-          </div>
-          <div className="retreat__actions">
-            <a className="retreat__button" href={mainLink}>{mainAction}</a>
-            {!open && <a className="retreat__text-link" href={login}>Já tenho conta</a>}
           </div>
         </div>
       </section>
@@ -198,19 +184,19 @@ function EventPage() {
           <div>
             <details>
               <summary>Como faço minha inscrição?</summary>
-              <p>Com as inscrições abertas, entre com seu e-mail confirmado, escolha sua congregação e seu líder e confira o valor antes de concluir.</p>
+              <p>Fale com o líder da sua congregação. Ele orientará sua participação e confirmará o valor individual.</p>
             </details>
             <details>
-              <summary>Criar a conta já garante minha vaga?</summary>
-              <p>A conta dá acesso à plataforma. A vaga depende da inscrição e do pagamento conforme as condições do lote.</p>
+              <summary>Quando minha vaga está garantida?</summary>
+              <p>A vaga depende da inscrição e do pagamento conforme as condições do lote. Confirme a sua situação com o líder.</p>
             </details>
             <details>
               <summary>Meu valor muda na virada do lote?</summary>
-              <p>A virada de lote altera o valor padrão das novas inscrições. Inscrições já concluídas mantêm seu valor, salvo um ajuste individual da liderança.</p>
+              <p>Ao confirmar a entrada mínima, vale o preço do lote em que os pagamentos atingiram o mínimo. As viradas seguintes preservam esse preço. Consulte seu líder para conferir o valor individual.</p>
             </details>
             <details>
               <summary>Onde acompanho o pagamento?</summary>
-              <p>Na <a href={login}>área do participante</a>, você consulta o saldo e envia comprovantes. Para pagar no cartão, fale com seu líder.</p>
+              <p>Seu líder pode informar o saldo, orientar o envio do comprovante e combinar o pagamento no cartão fora do aplicativo.</p>
             </details>
           </div>
         </div>
@@ -225,7 +211,7 @@ function EventPage() {
         </div>
         <div className="retreat__footer-end">
           <p>{theme.organizer}</p>
-          <nav aria-label="Links do rodapé"><a href={login}>Área do participante</a><a href="/">Evento em Dia</a></nav>
+          <nav aria-label="Links do rodapé"><a href={login}>Painel do líder</a></nav>
         </div>
       </div>
     </footer>
