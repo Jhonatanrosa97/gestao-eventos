@@ -1,0 +1,25 @@
+.official-retreat-pix {
+  margin-block: 1.5rem;
+  padding: clamp(1.2rem, 4vw, 2rem);
+  color: #fff8e9;
+  background: #153947;
+  border: 1px solid #547588;
+  border-radius: 1rem;
+  max-width: 48rem;
+}
+.official-retreat-pix h2 { margin-top: 0; color: inherit; }
+.official-retreat-pix dl { display: flex; flex-wrap: wrap; gap: 1rem 2.5rem; }
+.official-retreat-pix dt { font-weight: 600; }
+.official-retreat-pix dd { margin: .25rem 0 0; font-weight: 750; overflow-wrap: anywhere; }
+.official-retreat-pix button {
+  background: #ffbd77;
+  color: #172f3b;
+  border: 0;
+  border-radius: .65rem;
+  padding: .75rem 1rem;
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+}
+.official-retreat-pix [role="status"]:empty { display: none; }
+.official-retreat-pix button:focus-visible { outline: 3px solid #fff8e9; outline-offset: 3px; }

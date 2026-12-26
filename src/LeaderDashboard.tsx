@@ -1,3 +1,4 @@
+import { OfficialRetreatPix } from './OfficialRetreatPix';
 import { lazy, Suspense, useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { altaFrequencia2027, appPath } from './eventBranding';
@@ -357,11 +358,12 @@ function EventDetails({api,event,groupNames}:{api:SupabaseClient;event:ManagedEv
             <small>{lot.ends_on ? localDate(lot.starts_on)+' a '+localDate(lot.ends_on) : 'A partir de '+localDate(lot.starts_on)}</small>
             <small>{lotPaymentMethods(lot)}</small>
             {portalKey===altaFrequencia2027.key
-              ? <small>Mínimo acumulado de {amount(altaFrequenciaMinimumEntry)} em Pix ou cartão confirmados no mesmo lote{lot.balance_due_on?' · Saldo até '+localDate(lot.balance_due_on):''}.</small>
+              ? <small>Mínimo acumulado de {amount(altaFrequenciaMinimumEntry)} em recebimentos confirmados no mesmo lote{lot.balance_due_on?' · Saldo até '+localDate(lot.balance_due_on):''}.</small>
               : lot.pix_deposit_cents!==null && <small>Entrada de {amount(lot.pix_deposit_cents)} via Pix dentro do período do lote{lot.balance_due_on?' · Saldo até '+localDate(lot.balance_due_on):''}.</small>}
           </div>
           <strong>{amount(lot.price_cents)}</strong>
         </li>)}</ul>}</>}
+    {portalKey===altaFrequencia2027.key && <OfficialRetreatPix />}
     {portalKey===altaFrequencia2027.key && <a href={altaFrequencia2027.publicPath}>Página oficial do retiro</a>}
   </div>;
 }

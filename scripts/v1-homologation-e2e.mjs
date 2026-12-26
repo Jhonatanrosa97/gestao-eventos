@@ -410,7 +410,8 @@ try {
       const png=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6okQAAAAASUVORK5CYII=','base64');
       await form.locator('input[type=file]').setInputFiles({name:'recibo.png',mimeType:'image/png',buffer:png});
       await button(form,'Enviar para conferência').click();
-      await show(notice(leader,'Enviado para conferência do administrador.'));
+      await show(notice(leader,migrations.some(file=>file.endsWith('_regional_receipts_and_remittances.sql'))
+        ? 'Enviado para conferência da congregação.' : 'Enviado para conferência do administrador.'));
       const operations=await a.rpc('read_financial_operations',{p_group:fixture.retreatA});
       assert.ifError(operations.error);
       const cash=operations.data.find(row=>row.method==='cash');
@@ -439,6 +440,118 @@ try {
       paused();
     });
   }
+  if (migrations.some(file=>file.endsWith('_regional_receipts_and_remittances.sql'))) {
+    await step('Pix oficial: dados e cópia de somente 14 dígitos',async()=>{
+      await visitor.context().grantPermissions(['clipboard-read','clipboard-write'],{origin:appUrl});
+      await app(visitor,'/eventos/alta-frequencia-2027/');
+      await show(notice(visitor,'JESSICA RAMOS ADAO'));
+      await show(notice(visitor,'65.323.157/0001-01'));
+      await button(visitor,'Copiar chave Pix').click();
+      await show(notice(visitor,'Chave Pix copiada.'));
+      assert.equal(await visitor.evaluate(()=>navigator.clipboard.readText()),'65323157000101');
+      await shot(visitor,'15-pix-oficial.png');
+      await app(leader);
+      await button(leader,'Evento').click();
+      await show(notice(leader,'JESSICA RAMOS ADAO'));
+      await show(notice(leader,'65.323.157/0001-01'));
+      await noOverflow(leader);
+    });
+    await step('Conferência por destino, repasses, reversão e promoção simulada',async()=>{
+      const a=await signedIn('applicant');
+      const other=await signedIn('outsider');
+      const reviewer=await signedIn('admin');
+      const date=new Date(Date.now()-4*3600000).toISOString().slice(0,16);
+      const person=randomUUID();
+      assert.ifError((await a.rpc('register_managed_participant',{
+        p_id:person,p_group_id:fixture.retreatA,p_name:'Participante da conferência regional',p_age:24,
+        p_phone:'48900000455',p_emergency_name:'Contato do ensaio',p_emergency_phone:'48900000456',
+        p_emergency_relationship:'familiar',
+      })).error);
+      const decision=(client,id,kind='confirmed')=>client.rpc('review_financial_operation',{
+        p_id:id,p_decision:kind,p_effective:kind==='confirmed'?date:null,p_reason:'Evidência da conferência local',
+      });
+      const receive=async(client,id,destination,cents)=>{
+        assert.ifError((await client.rpc('create_cash_receipt',{p_id:id,p_group:fixture.retreatA,p_destination:destination,p_amount:cents,
+          p_reported:date,p_receiver:'Responsável de ensaio',p_note:null,p_extension:null,p_declared:true,
+          p_allocations:[{registration_id:person,amount_cents:cents}]})).error);
+        assert.ifError((await client.rpc('submit_financial_operation',{p_id:id})).error);
+      };
+      const localId=randomUUID(), directId=randomUUID();
+      await receive(a,localId,'congregation',5000);
+      assert.equal((await decision(other,localId)).error?.code,'42501');
+      await app(leader);
+      await button(leader,'Pagamentos').click();
+      await button(leader,'Recebimentos externos').click();
+      const item=leader.locator('[data-operation-id="'+localId+'"]');
+      await item.locator('input[name=effective]').fill(date);
+      await item.getByLabel('Justificativa').fill('Conferência de caixa no ensaio');
+      await item.getByRole('checkbox',{name:/Conferi os dados/}).check();
+      await button(item,'Confirmar recebimento').click();
+      await show(notice(leader,'Conferência registrada.'));
+      await shot(leader,'16-confirmacao-congregacao.png');
+      assert.ifError((await decision(a,localId)).error);
+      const lot=await a.rpc('read_registration_lot',{p_registration:person}).single();
+      assert.ifError(lot.error);
+      assert.equal(lot.data.status,'guaranteed');
+      const balances=async()=> (await a.from('registration_balances').select('confirmed_cents,balance_cents').eq('registration_id',person).single()).data;
+      assert.deepEqual(await balances(),{confirmed_cents:5000,balance_cents:20000});
+      await receive(reviewer,directId,'organization',1000);
+      assert.equal((await decision(reviewer,directId)).error?.code,'42501');
+      assert.equal((await decision(a,directId)).error?.code,'42501');
+      const target=(await a.auth.getUser()).data.user.id;
+      const original=(await reviewer.auth.getUser()).data.user.id;
+      const org=localSql(`select organization_id from public.events where id='${fixture.retreat}';`).trim();
+      assert.equal(localSql("select has_function_privilege('authenticated','app_private.grant_regional_administrator(uuid,uuid,uuid,text)','execute');").trim(),'f');
+      const prior=await a.from('organization_admins').select('user_id').eq('user_id',target);
+      assert.deepEqual(prior.data,[]);
+      localSql(`select app_private.grant_regional_administrator('${org}','${original}','${target}','Promoção simulada no banco local');`);
+      const promoted=await a.from('organization_admins').select('organization_id').eq('user_id',target).single();
+      assert.ifError(promoted.error);
+      assert.equal(promoted.data.organization_id,org);
+      assert.equal(localSql(`select count(*) from app_private.regional_administrator_audit where administrator_id='${target}';`).trim(),'1');
+      assert.ifError((await decision(a,directId)).error);
+      const cashBefore=await balances();
+      assert.deepEqual(cashBefore,{confirmed_cents:6000,balance_cents:19000});
+      const create=(id,cents,ref)=>a.rpc('create_congregation_remittance',{p_id:id,p_group:fixture.retreatA,p_amount:cents,
+        p_reported:date,p_reference:ref,p_extension:'png'});
+      const proof=Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAusB9Wl6okQAAAAASUVORK5CYII=','base64');
+      const first=randomUUID(),second=randomUUID();
+      assert.equal((await create(randomUUID(),5001,'BANCOEXCESSO')).error?.code,'22023');
+      for (const [id,cents,ref] of [[first,2000,'BANCOLOCAL01'],[second,3000,'BANCOLOCAL02']]) {
+        const r=await create(id,cents,ref);
+        assert.ifError(r.error);
+        assert.ifError((await a.storage.from('financial-receipts').upload(r.data,proof,{contentType:'image/png'})).error);
+        assert.ok((await other.storage.from('financial-receipts').download(r.data)).error);
+        assert.ifError((await a.rpc('submit_financial_operation',{p_id:id})).error);
+        assert.equal((await decision(a,id)).error?.code,'42501');
+        if (id===first) assert.equal((await create(randomUUID(),1000,'banco-local01')).error?.code,'23505');
+        assert.ifError((await decision(reviewer,id)).error);
+      }
+      assert.deepEqual(await balances(),cashBefore);
+      const custody=async()=> (await reviewer.rpc('read_financial_custody')).data.find(row=>row.group_id===fixture.retreatA);
+      assert.equal((await custody()).custody_cents,0);
+      assert.equal((await custody()).remitted_cents,5000);
+      await app(leader);
+      await button(leader,'Pagamentos').click();
+      await button(leader,'Recebimentos externos').click();
+      await notice(leader,'Repasses das congregações').click();
+      await show(notice(leader,'Repassado R$ 50,00'));
+      await shot(leader,'17-repasses-congregacao.png');
+      assert.equal((await decision(reviewer,localId,'reversed')).error?.code,'22023');
+      assert.ifError((await decision(reviewer,second,'reversed')).error);
+      assert.equal((await custody()).custody_cents,3000);
+      assert.deepEqual(await balances(),cashBefore);
+      assert.ifError((await decision(reviewer,first,'reversed')).error);
+      assert.ifError((await decision(reviewer,localId,'reversed')).error);
+      assert.deepEqual(await balances(),{confirmed_cents:1000,balance_cents:24000});
+      const reversedLot=await a.rpc('read_registration_lot',{p_registration:person}).single();
+      assert.ifError(reversedLot.error);
+      assert.equal(reversedLot.data.status,'review');
+      // Remove only the simulated role to preserve the existing fixture roles downstream.
+      localSql(`delete from public.organization_admins where organization_id='${org}' and user_id='${target}';`);
+      paused();
+    });
+  }
   await step('Evento encerrado mantém consulta e fecha edição interna',async()=>{
     localSql(`update public.events set status='closed' where id='${fixture.retreat}';`);
     await app(leader);
@@ -447,9 +560,10 @@ try {
     await show(notice(leader,'As inscrições anteriores ficam disponíveis para consulta.'));
     await show(notice(leader,participant+' editado'));
     await absent(button(leader,'Cadastrar participante'));
-    await button(leader,'Ver contatos do retiro').click();
-    await show(notice(leader,'Contato fictício'));
-    await absent(button(leader,'Editar cadastro'));
+    const previous=leader.locator('li').filter({has:leader.locator('strong',{hasText:participant+' editado'})});
+    await button(previous,'Ver contatos do retiro').click();
+    await show(notice(previous,'Contato fictício'));
+    await absent(button(previous,'Editar cadastro'));
     const a=await signedIn('applicant');
     const attempted=await a.rpc('register_managed_participant',{p_id:randomUUID(),p_group_id:fixture.retreatA,
       p_name:'Cadastro bloqueado',p_age:20,p_phone:'48900000001',p_emergency_name:'Contato fictício',

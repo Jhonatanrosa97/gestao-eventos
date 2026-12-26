@@ -1,3 +1,4 @@
+import { OfficialRetreatPix } from './OfficialRetreatPix';
 import { createRoot } from 'react-dom/client';
 import { useEffect, useRef, useState } from 'react';
 import { brandingColors } from './EventBrand';
@@ -171,12 +172,14 @@ function EventPage() {
             </ol>}
             {Boolean(lots?.length) && <aside className="retreat__deposit">
               <h3>Entrada mínima em qualquer lote</h3>
-              <p>Garanta o preço ao somar <strong>{currency.format(altaFrequenciaMinimumEntry/100)} em pagamentos confirmados no mesmo lote</strong>. Valem Pix e cartão pagos fora do aplicativo, pela data efetiva de cada recebimento.</p>
+              <p>Garanta o preço ao somar <strong>{currency.format(altaFrequenciaMinimumEntry/100)} em pagamentos confirmados no mesmo lote</strong>. Valem os recebimentos realizados fora do aplicativo, pela data efetiva de cada recebimento.</p>
               <p>Parcelas menores abatem o saldo. Para o primeiro lote, quite o saldo até {firstLot?.balance_due_on ? <strong>{dateLabel(firstLot.balance_due_on)}</strong> : 'a data informada pela organização'}.</p>
             </aside>}
           </div>
         </div>
       </section>
+
+      <div className="retreat__wrap"><OfficialRetreatPix /></div>
 
       <section id="duvidas" className="retreat__faq" aria-labelledby="duvidas-titulo">
         <div className="retreat__wrap retreat__faq-grid" data-reveal>

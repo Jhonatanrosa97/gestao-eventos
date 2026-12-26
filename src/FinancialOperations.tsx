@@ -8,7 +8,7 @@ type Entry = {id: string; participant: {display_name: string} | null};
 type Operation = {
   id: string; group_name: string; submitted_by:string; kind: string; destination: string; amount_cents: number;
   distributed_cents: number; method: string; status: string; receipt_path: string | null;
-  reported_at: string; effective_at: string | null; submitted_by_name: string; receiver:string | null;
+  reported_at: string; effective_at: string | null; submitted_by_name: string; receiver:string | null; note:string | null;
   allocations: {registration_id:string;amount_cents:number}[];
   history: {at: string; actor: string; action: string; reason: string | null}[];
 };
@@ -31,6 +31,8 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
   const [allocations,setAllocations] = useState<Record<string,string>>({});
   const [release,setRelease] = useState<{group:string;enabled:boolean}|null>(null);
   const readOnly = !group || release?.group!==group || !release.enabled;
+  const [kind,setKind] = useState<'payment'|'remittance'>('payment');
+  const remittance = kind==='remittance';
   const [method,setMethod] = useState('pix');
   const [filter,setFilter] = useState(admin ? 'pending' : '');
   const [search,setSearch] = useState('');
@@ -77,12 +79,12 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
     const receipt = file instanceof File && file.size > 0 ? file : null;
     const rows = Object.entries(allocations).filter(([,raw])=>raw.trim()).map(([registration_id,raw]) =>
       ({registration_id,amount_cents:parsePrice(raw)}));
-    if (!cents || rows.some(row=>!row.amount_cents)) {
+    if (!cents || (!remittance && rows.some(row=>!row.amount_cents))) {
       setMessage('Confira o valor total e as parcelas informadas.');
       return;
     }
-    if (value('method')==='pix' && !receipt) {
-      setMessage('Anexe o comprovante para registrar este Pix.');
+    if ((remittance || method==='pix') && !receipt) {
+      setMessage(remittance?'Anexe o comprovante bancário do repasse.':'Anexe o comprovante para registrar este Pix.');
       return;
     }
     setBusy(true);
@@ -98,10 +100,19 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
         p_amount:cents,p_reported:value('reported'),p_note:value('note'),
         p_extension:format?.extension ?? null,p_allocations:rows,
       };
-      const created = method==='cash'
+      const created = remittance
+        ? await api.rpc('create_congregation_remittance',{
+          p_id:operationId,p_group:group,p_amount:cents,p_reported:value('reported'),
+          p_reference:value('bank_reference'),p_extension:format?.extension,
+        })
+        : method==='cash'
         ? await api.rpc('create_cash_receipt',{...common,p_receiver:value('receiver'),p_declared:fields.has('cash_declared')})
         : await api.rpc('create_financial_operation',{...common,p_kind:'payment',p_method:method,p_receiver:null});
-      if (created.error) throw Error();
+      if (created.error) {
+        if (remittance && created.error.code==='23505') {setMessage('Já existe um repasse com esse identificador bancário.');return;}
+        if (remittance && created.error.message==='Insufficient available custody') {setMessage('O valor supera o saldo disponível para repasse.');return;}
+        throw created.error;
+      }
       if (receipt && format && typeof created.data==='string') {
         const upload = await api.storage.from(bucket).upload(created.data,receipt,{contentType:format.contentType,upsert:false});
         if (upload.error) {
@@ -110,10 +121,11 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
           await validateReceipt(existing.data,created.data);
         }
       }
-      if (cents===distributed) {
+      if (remittance || cents===distributed) {
         const sent = await api.rpc('submit_financial_operation',{p_id:operationId});
         if (sent.error) throw Error();
-        setMessage('Enviado para conferência do administrador.');
+        setMessage(!remittance && value('destination')==='congregation'
+          ? 'Enviado para conferência da congregação.' : 'Enviado para conferência do administrador.');
       } else setMessage('Rascunho salvo. A distribuição precisa fechar antes do envio.');
       setOperationId(crypto.randomUUID());
       setTotal('');
@@ -230,21 +242,27 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
     {!readOnly && <details id="novo-lancamento-financeiro">
       <summary>Registrar recebimento externo</summary>
       <form onSubmit={save}>
-        <label>Destino<select name="destination" defaultValue="" required>
+        <label>Operação<select value={kind} onChange={event=>{setKind(event.target.value==='remittance'?'remittance':'payment');setAllocations({});setOperationId(crypto.randomUUID());}}>
+          <option value="payment">Recebimento de participante</option>
+          <option value="remittance">Repasse à organização</option>
+        </select></label>
+        {!remittance && <><label>Destino<select name="destination" defaultValue="" required>
           <option value="">Selecione</option><option value="congregation">Recebido pela congregação</option>
           <option value="organization">Recebido diretamente pela organização</option>
         </select></label>
         <label>Método<select name="method" value={method} onChange={event=>setMethod(event.target.value)}>{['pix','card','cash'].map(method=><option key={method} value={method}>{labels[method]}</option>)}</select></label>
+        </>}
+        {remittance && <label>Identificador bancário da transação<input name="bank_reference" minLength={8} maxLength={120} required /></label>}
         <label>Data e hora informadas em Brasília<input type="datetime-local" name="reported" required /></label>
         <label>Valor total (R$)<input value={total} inputMode="decimal" onChange={event=>setTotal(event.target.value)} required /></label>
-        {method==='cash' && <fieldset>
+        {!remittance && method==='cash' && <fieldset>
           <legend>Declaração de recebimento em dinheiro</legend>
           <label>Nome de quem recebeu<input name="receiver" required minLength={2} maxLength={120} /></label>
           <label className="check-option"><input type="checkbox" name="cash_declared" required />
             Confirmo o recebimento em dinheiro na data, no destino e no valor informados.
           </label>
         </fieldset>}
-        <fieldset>
+        {!remittance && <fieldset>
           <legend>Distribuição por inscrito</legend>
           <label>Buscar participante<input type="search" value={search} onChange={event=>setSearch(event.target.value)} /></label>
           <ul className="financial-allocation-list">
@@ -271,10 +289,10 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
             })}
           </ul>
           <p aria-live="polite">Distribuído {amount(distributed)} · {(parsePrice(total) ?? 0)>=distributed?'Falta distribuir':'Distribuição excedente'} {amount(Math.abs((parsePrice(total) ?? 0)-distributed))}</p>
-        </fieldset>
-        <label>{method==='cash'?'Recibo interno (opcional)':'Comprovante (obrigatório para Pix)'}<input type="file" name="receipt" accept="image/png,image/jpeg,application/pdf" /></label>
-        <label>Observações<textarea name="note" maxLength={500} /></label>
-        <button disabled={busy}>{parsePrice(total)!==distributed?'Salvar rascunho':'Enviar para conferência'}</button>
+        </fieldset>}
+        <label>{remittance?'Comprovante bancário do repasse':method==='cash'?'Recibo interno (opcional)':'Comprovante (obrigatório para Pix)'}<input type="file" name="receipt" accept="image/png,image/jpeg,application/pdf" /></label>
+        {!remittance && <label>Observações<textarea name="note" maxLength={500} /></label>}
+        <button disabled={busy}>{!remittance && parsePrice(total)!==distributed?'Salvar rascunho':'Enviar para conferência'}</button>
       </form>
     </details>}
     {custody.length>0 && <details id="financial-custody"><summary>Repasses das congregações</summary>
@@ -286,12 +304,17 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
       {['pending','confirmed','rejected','draft','reversed','cancelled'].map(status=><option value={status} key={status}>{labels[status]}</option>)}
     </select></label>
     {!items.some(item=>!filter || item.status===filter) && <p>Nenhum lançamento nessa situação.</p>}
-    {items.filter(item=>!filter || item.status===filter).map(item=><article className="payment-card" key={item.id} data-operation-id={item.id}>
+    {items.filter(item=>!filter || item.status===filter).map(item=>{
+      const localReceipt=item.kind==='payment' && item.destination==='congregation';
+      const congregationConfirmation=localReceipt && item.status==='pending';
+      const independentReview=admin && item.submitted_by!==userId && ['pending','confirmed'].includes(item.status);
+      return <article className="payment-card" key={item.id} data-operation-id={item.id}>
       <h3>{item.kind==='remittance'?'Repasse':item.allocations.length>1?'Pagamento coletivo':'Pagamento individual'} · {amount(item.amount_cents)}</h3>
       <p>{item.group_name} · {labels[item.status]} · {labels[item.method]}</p>
       <dl className="balance-summary">
         <div><dt>Registrado por</dt><dd>{item.submitted_by_name}</dd></div>
         <div><dt>Destino</dt><dd>{item.destination==='congregation'?'Congregação':'Organização'}</dd></div>
+        {item.kind==='remittance' && item.note && <div><dt>Conciliação</dt><dd>{item.note}</dd></div>}
         {item.method==='cash' && <div><dt>Recebido por</dt><dd>{item.receiver}</dd></div>}
         <div><dt>Data informada</dt><dd>{br.format(new Date(item.reported_at))}</dd></div>
         <div><dt>Data comprovada</dt><dd>{item.effective_at?br.format(new Date(item.effective_at)):'Aguardando conferência'}</dd></div>
@@ -319,19 +342,22 @@ export function FinancialOperations({api, groups, admin, onChanged, userId, revi
           <button disabled={busy}>Confirmar cancelamento</button>
         </form>
       </details>}
-      {!readOnly && admin && item.submitted_by===userId && item.kind==='payment' && item.status==='pending' &&
+      {!readOnly && admin && item.submitted_by===userId && !localReceipt && item.status==='pending' &&
         <p>A conferência precisa ser feita por outro administrador.</p>}
-      {!readOnly && admin && item.submitted_by!==userId && item.kind==='payment' && ['pending','confirmed'].includes(item.status) && <form onSubmit={event=>void review(event,item)}>
+      {!readOnly && (congregationConfirmation || independentReview) && <form onSubmit={event=>void review(event,item)}>
         <label>Decisão<select name="decision">
-          {item.status==='pending' ? <><option value="confirmed">Confirmar</option><option value="rejected">Rejeitar</option></> : <option value="reversed">Estornar</option>}
+          {item.status==='pending' ? <><option value="confirmed">Confirmar</option>{independentReview && <option value="rejected">Rejeitar</option>}</> : <option value="reversed">Estornar</option>}
         </select></label>
         {item.status==='pending' && <label>Data e hora efetivas comprovadas em Brasília<input type="datetime-local" name="effective" /></label>}
         <label>Justificativa<textarea name="reason" required maxLength={500} /></label>
-        <button disabled={busy}>Registrar decisão</button>
+        <label className="check-option"><input type="checkbox" name="decision_confirmed" required />
+          Conferi os dados e confirmo esta decisão.
+        </label>
+        <button disabled={busy}>{congregationConfirmation && !independentReview?'Confirmar recebimento':'Registrar decisão'}</button>
       </form>}
       <details><summary>Histórico</summary><ul>{item.history.map((entry,index)=><li key={index}>
         {labels[entry.action]} · {entry.actor} · {br.format(new Date(entry.at))}{entry.reason && <p>{entry.reason}</p>}
       </li>)}</ul></details>
-    </article>)}
+    </article>;})}
   </section>;
 }
